@@ -1,0 +1,319 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Prepared } from './Assistant'
+import { compressPhoto } from './photo'
+import { useMarketplaceSettings } from './Settings'
+import { MakeOffer } from './Offers'
+import { BuyerReport, RequestInspection } from './Inspections'
+import { useQuery } from '@tanstack/react-query'
+import type { FormEvent } from 'react'
+import { cropDraft } from '../../../packages/shared/crops'
+
+type Crop = {
+  id: string; reference: string; crop: string; variety: string; district: string; description: string
+  photos: string[]; farmer_name: string; contact_phone: string | null; has_seller_photo: boolean; saved: boolean;
+  average_rating: string | null; rating_count: number; inspected: boolean;
+  quantity: string; available: string; sold: string; reserved: string; unit: string; unit_price: string; passed: number; status: string; partial_allowed: boolean
+}
+
+const grains = [['wheat', 'Wheat', 'گندم'], ['rice', 'Rice', 'چاول'], ['maize', 'Maize', 'مکئی']]
+const fields = [
+  ['variety', 'Variety', 'قسم'], ['harvestDate', 'Harvest date', 'کٹائی کی تاریخ'],
+  ['quantity', 'Quantity', 'مقدار'], ['unitPrice', 'Price per unit (PKR)', 'فی اکائی قیمت (روپے)'],
+  ['district', 'District', 'ضلع'], ['storage', 'Storage conditions', 'ذخیرے کی حالت'],
+  ['packaging', 'Packaging', 'پیکنگ'], ['description', 'Description', 'تفصیل'],
+]
+const stages = [
+  ['Take a close-up of the grains.', 'اناج کی قریب سے تصویر لیں۔'],
+  ['Photograph the complete spread sample.', 'پھیلائے ہوئے پورے نمونے کی تصویر لیں۔'],
+  ['Photograph the lot, open sack or container.', 'ذخیرے، کھلی بوری یا برتن کی تصویر لیں۔'],
+]
+
+export function Market({ farmer, admin = false, userId, t, prepared }: { farmer: boolean; admin?: boolean; userId: string; t: (en: string, ur: string) => string; prepared: Prepared | null }) {
+  const [crop, choose] = useState('wheat')
+  const [editing,setEditing] = useState('')
+  const [estimated,setEstimated] = useState('')
+  const draftKey='kk-crop-form:'+userId
+  const settings = useMarketplaceSettings()
+  const draftForm = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (!prepared || !draftForm.current) return
+    if (prepared.crop) choose(prepared.crop)
+    const form = draftForm.current
+    for (const [name, value] of Object.entries({ quantity: prepared.quantity, unitPrice: prepared.price, unit: prepared.unit })) {
+      const control = form.elements.namedItem(name)
+      if (value && (control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) control.value = value
+    }
+  }, [prepared])
+  function recover(form:HTMLFormElement,data:Record<string,unknown>){
+    if(typeof data.crop==='string'&&grains.some(([value])=>value===data.crop))choose(data.crop)
+    for(const [name,value] of Object.entries(data)){
+      const field=form.elements.namedItem(name==='partialAllowed'?'partial':name)
+      if(field instanceof HTMLInputElement&&field.type==='checkbox')field.checked=Boolean(value)
+      else if(typeof value==='string'&&(field instanceof HTMLInputElement||field instanceof HTMLSelectElement))field.value=value
+    }
+  }
+  useEffect(()=>{
+    if(!farmer||!draftForm.current)return
+    try{
+      const saved=sessionStorage.getItem(draftKey)
+      if(saved)recover(draftForm.current,JSON.parse(saved))
+    }catch{/* Server drafts remain available. */}
+  },[draftKey,farmer])
+
+  function remember(form:HTMLFormElement){
+    const values=new FormData(form)
+    const scaled=(value:FormDataEntryValue|null,digits:number)=>{
+      if(typeof value!=='string'||!/^\d{1,10}(?:\.\d{1,3})?$/.test(value))return null
+      const [whole,fraction='']=value.split('.')
+      if(fraction.length>digits)return null
+      return BigInt(whole+fraction.padEnd(digits,'0'))
+    }
+    const quantity=scaled(values.get('quantity'),3)
+    const price=scaled(values.get('unitPrice'),2)
+    if(quantity&&price){
+      const paisa=(quantity*price+500n)/1000n
+      setEstimated(String(paisa/100n)+'.'+String(paisa%100n).padStart(2,'0'))
+    }else setEstimated('')
+    if(!editing){
+      try{sessionStorage.setItem(draftKey,JSON.stringify({...Object.fromEntries(values),crop,partialAllowed:values.has('partial')}))}
+      catch{/* Storage may be unavailable. */}
+    }
+  }
+  const [filter, setFilter] = useState('')
+  const [selected, select] = useState('')
+  const [notice, report] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [photoUrl, preview] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [criteria, setCriteria] = useState<Record<string,string>>({})
+  const rows = useQuery({
+    queryKey: ['crops', userId, filter, offset, criteria],
+    queryFn: async () => {
+      const query = new URLSearchParams({ ...criteria, offset: String(offset) })
+      if (filter) query.set('crop', filter)
+
+      const response = await fetch('/api/crops?' + query)
+      if (!response.ok) throw new Error()
+      return await response.json() as Crop[]
+    },
+  })
+  const listing = rows.data?.find(item => item.id === selected)
+  const stage = (listing?.passed || 0) + 1
+  const grain = (id: string) => grains.find(value => value[0] === id) || grains[0]
+
+  async function submit(path: string, body: BodyInit, type: string) {
+    setBusy(true)
+    report('')
+    try {
+      const response = await fetch('/api/crops' + path, { method: 'POST', body, headers: { 'Content-Type': type } })
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}))
+        report(error.error?.endsWith('_configuration_required') ?
+          t('Gemini or storage configuration is required. Your draft is saved.',
+            'جیمنی یا اسٹوریج کی ترتیب درکار ہے۔ آپ کا مسودہ محفوظ ہے۔') :
+          t('Request failed. Refresh the listing and try again.', 'درخواست ناکام رہی۔ فہرست تازہ کر کے دوبارہ کوشش کریں۔'))
+        return
+      }
+      if (response.status !== 204) {
+        const data = await response.json()
+        if (data.id) {
+          setOffset(0)
+          select(data.id)
+          setEditing('')
+          draftForm.current?.reset()
+          setEstimated('')
+          try{sessionStorage.removeItem(draftKey)}catch{/* Storage may be unavailable. */}
+        }
+        if (typeof data.passed === 'boolean') {
+          report(data.passed ? data.observations : [data.observations, data.retake].filter(Boolean).join(' '))
+          if (data.passed && photoUrl) { URL.revokeObjectURL(photoUrl); preview('') }
+        }
+      }
+      await rows.refetch()
+    } catch { report(t('Connection lost. Try again.', 'کنکشن منقطع ہے۔ دوبارہ کوشش کریں۔')) }
+    finally { setBusy(false) }
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    const parsed = cropDraft.safeParse({ ...Object.fromEntries(values), crop, partialAllowed: values.has('partial') })
+    if (!parsed.success) { report(t('Check the crop details and numeric fields.', 'فصل اور اعداد کی تفصیلات چیک کریں۔')); return }
+    if(editing&& !window.confirm(t('Save changes and restart the three required visual checks?',
+      'تبدیلیاں محفوظ کر کے تینوں تصویری جانچ دوبارہ شروع کریں؟')))return
+    void submit(editing?'/'+editing+'/draft':'', JSON.stringify(parsed.data), 'application/json')
+  }
+
+  async function edit(id:string){
+    try{
+      const response=await fetch('/api/crops/'+id+'/draft')
+      if(!response.ok)throw new Error()
+      const data=await response.json()
+      if(draftForm.current){
+        recover(draftForm.current,data)
+        setEditing(id)
+        document.getElementById('crops')?.scrollIntoView()
+      }
+    }catch{report(t('Could not open this draft.','یہ مسودہ نہیں کھل سکا۔'))}
+  }
+
+  return <>
+    {farmer && <section className="panel" id="crops">
+      <h2>{editing?t('Edit crop draft','فصل کا مسودہ تبدیل کریں'):t('Sell a crop', 'فصل فروخت کریں')}</h2>
+      <form ref={draftForm} onInput={event=>remember(event.currentTarget)} onSubmit={save}>
+        <div className="grain-grid">{grains.filter(([id])=>settings.data?.supported_crops.includes(id) ?? true).map(([id, en, ur]) => <button key={id} type="button"
+          className={crop === id ? 'grain' : 'grain secondary'} aria-pressed={crop === id} onClick={() => {
+            choose(id)
+            if(!editing&&draftForm.current){
+              const values=new FormData(draftForm.current)
+              try{sessionStorage.setItem(draftKey,JSON.stringify({...Object.fromEntries(values),crop:id,partialAllowed:values.has('partial')}))}
+              catch{/* Storage may be unavailable. */}
+            }
+          }}>
+          <img alt="" src={'/art/' + id + '.webp'} />{t(en, ur)}
+        </button>)}</div>
+        {fields.map(([key, en, ur]) => <label key={key}>{t(en, ur)}<input required name={key}
+          type={key === 'harvestDate' ? 'date' : 'text'} inputMode={['quantity','unitPrice'].includes(key) ? 'decimal' : undefined} /></label>)}
+        <label>{t('Unit', 'اکائی')}<select name="unit"><option value="maund">{t('Maund (40 kg)', 'من (۴۰ کلو)')}</option>
+          <option value="kg">{t('Kilogram', 'کلوگرام')}</option></select></label>
+        <label className="terms"><input type="checkbox" name="partial" defaultChecked />{t('Allow partial purchases', 'جزوی خریداری کی اجازت')}</label>
+        {estimated && <p>{t('Expected total', 'متوقع کل رقم')} · PKR {estimated}</p>}
+        <button disabled={busy}>{t('Save draft', 'مسودہ محفوظ کریں')}</button>
+        {editing && <button type="button" className="secondary" onClick={()=>{
+          setEditing('');setEstimated('');draftForm.current?.reset()
+          if(draftForm.current){
+            try{const saved=sessionStorage.getItem(draftKey);if(saved)recover(draftForm.current,JSON.parse(saved))}
+            catch{/* Storage may be unavailable. */}
+          }
+        }}>{t('Cancel edit','ترمیم منسوخ کریں')}</button>}
+      </form>
+    </section>}
+    {notice && <p role="status">{notice}</p>}
+    {listing?.status === 'draft' && <section className="panel">
+      <h2>{t('Crop photo check', 'فصل کی تصاویر کی جانچ')} · KK-{listing.reference}</h2>
+      <p>{t('AI visual screening checks visible grain quality. An officer can measure grain quality in person.',
+        'تصویری جانچ اناج کی ظاہری حالت دیکھتی ہے۔ افسر موقع پر اناج کے معیار کی پیمائش کر سکتا ہے۔')}</p>
+      {stage <= 3 ? <form key={listing.id + ':' + stage} onSubmit={async event => {
+        event.preventDefault()
+        const file = new FormData(event.currentTarget).get('image')
+        if (!(file instanceof File)) return
+        setBusy(true)
+        try {
+          const compressed = await compressPhoto(file)
+          await submit('/' + listing.id + '/photos/' + stage, compressed, compressed.type)
+        } catch {
+          report(t('Choose a clear JPEG or PNG at least 480 by 360 pixels.', 'کم از کم ۴۸۰ بائی ۳۶۰ پکسل کی واضح تصویر منتخب کریں۔'))
+          setBusy(false)
+        }
+      }}>
+        <strong>{stage}/3 · {t(stages[stage - 1][0], stages[stage - 1][1])}</strong>
+        {'speechSynthesis' in window && <button type="button" className="secondary" onClick={() => {
+          const speech = new SpeechSynthesisUtterance(stages[stage - 1][1])
+          speech.lang = 'ur-PK'
+          window.speechSynthesis.cancel()
+          window.speechSynthesis.speak(speech)
+        }}>{t('Listen in Urdu', 'اردو میں سنیں')}</button>}
+        <img className="stage-photo" src={'/art/' + listing.crop + '-' + stage + '.webp'} alt={t('Reference photograph', 'نمونے کی تصویر')} loading="lazy" />
+        <label>{t('Capture or retake photo', 'تصویر لیں یا دوبارہ لیں')}<input name="image" required type="file" accept="image/jpeg,image/png"
+          capture="environment" onChange={event => {
+            if (photoUrl) URL.revokeObjectURL(photoUrl)
+            const file = event.target.files?.[0]
+            preview(file ? URL.createObjectURL(file) : '')
+          }} /></label>
+        {photoUrl && <img className="stage-photo" src={photoUrl} alt={t('Photo preview', 'تصویر کا پیش منظر')} />}
+        <button disabled={busy}>{t('Check photo', 'تصویر چیک کریں')}</button>
+      </form> : <button disabled={busy} onClick={() => {
+        if (window.confirm(t('Publish this crop in the marketplace?', 'کیا فصل بازار میں شائع کریں؟'))) {
+          void submit('/' + listing.id + '/publish', '{}', 'application/json')
+        }
+      }}>{t('Publish listing', 'فصل شائع کریں')}</button>}
+    </section>}
+    <section className="panel">
+      <h2 id={farmer ? undefined : "crops"}>{farmer ? t('My crops', 'میری فصلیں') : admin ? t('Grain listing oversight', 'اناج کی فہرستوں کی نگرانی') : t('Grain marketplace', 'اناج منڈی')}</h2>
+      {!farmer && <label>{t('Filter by grain', 'اناج کے لحاظ سے دیکھیں')}<select value={filter} onChange={event => {
+        setOffset(0); setFilter(event.target.value)
+      }}><option value="">{t('All grains', 'تمام اناج')}</option>
+        {grains.map(([id, en, ur]) => <option key={id} value={id}>{t(en, ur)}</option>)}</select></label>}
+      {!farmer && <details><summary>{t('Search and filters', 'تلاش اور فلٹر')}</summary>
+        <form onSubmit={event=>{
+          event.preventDefault()
+          const data=new FormData(event.currentTarget)
+          setCriteria(Object.fromEntries([...data].filter(([,value])=>typeof value==='string'&&value.trim()).map(([key,value])=>[key,String(value).trim()])))
+          setOffset(0)
+        }}>
+          <label>{t('Search listings', 'فصل تلاش کریں')}<input name="search" maxLength={100}/></label>
+          <label>{t('District', 'ضلع')}<input name="district" maxLength={100}/></label>
+          <label>{t('Minimum available kilograms', 'کم از کم دستیاب کلوگرام')}<input name="minimumKg" inputMode="decimal" pattern="[0-9]{1,10}(\.[0-9]{1,3})?"/></label>
+          <label>{t('Maximum price per kilogram (PKR)', 'فی کلو زیادہ سے زیادہ قیمت (روپے)')}<input name="maximumPriceKg" inputMode="decimal" pattern="[0-9]{1,10}(\.[0-9]{1,2})?"/></label>
+          <label className="terms"><input type="checkbox" name="inspected" value="true"/>{t('Officer inspected', 'افسر کا معائنہ شدہ')}</label>
+          {!admin && <label className="terms"><input type="checkbox" name="saved" value="true"/>{t('Saved listings only', 'صرف محفوظ فہرستیں')}</label>}
+          <label>{t('Sort by', 'ترتیب')}<select name="sort">
+            <option value="newest">{t('Newest', 'نئی فصلیں')}</option>
+            <option value="lowest_price">{t('Lowest price per kilogram', 'فی کلو کم ترین قیمت')}</option>
+            <option value="highest_quantity">{t('Most available kilograms', 'زیادہ دستیاب کلوگرام')}</option>
+          </select></label>
+          <div className="actions">
+            <button>{t('Apply filters', 'فلٹر لگائیں')}</button>
+            <button className="secondary" type="reset" onClick={()=>{setCriteria({});setOffset(0);setFilter('')}}>{t('Clear filters','فلٹر ہٹائیں')}</button>
+          </div>
+        </form>
+      </details>}
+      {rows.isPending && <p role="status">{t('Loading crops…', 'فصلیں لوڈ ہو رہی ہیں…')}</p>}
+      {rows.isError && <button onClick={() => void rows.refetch()}>{t('Retry loading crops', 'دوبارہ لوڈ کریں')}</button>}
+      {rows.data?.length === 0 && <p>{t('No listings to show.', 'دکھانے کے لیے کوئی فصل موجود نہیں۔')}</p>}
+      {rows.data?.map(item => {
+        const [, en, ur] = grain(item.crop)
+        return <article key={item.id}>
+          <div><strong>KK-{item.reference} · {t(en, ur)} · {item.variety}</strong>
+            <p>{item.district} · {item.quantity} {item.unit === 'maund' ? t('maund', 'من') : t('kg', 'کلو')}</p>
+            <p>PKR {item.unit_price} · {item.description}</p>
+            {item.status === 'published' && <p>{t('Available', 'دستیاب')} {item.available}
+              {farmer && <> · {t('Reserved', 'محفوظ')} {item.reserved} · {t('Sold', 'فروخت شدہ')} {item.sold}</>}</p>}
+          </div>
+          <details>
+            <summary>{t('Listing details and photos', 'فصل کی تفصیلات اور تصاویر')}</summary>
+            {!farmer && <div>
+              {item.has_seller_photo && <img className="profile-photo" src={'/api/crops/'+item.id+'/seller-photo'} loading="lazy" alt={t('Farmer photograph','کسان کی تصویر')}/>}
+              <p>{item.farmer_name}{item.rating_count>0 && <> · {item.average_rating}/5 ({item.rating_count})</>}</p>
+            </div>}
+            <p>{item.passed===3 ? t('AI visual screening passed','اے آئی تصویری جانچ مکمل') : t('Photo screening incomplete','تصویری جانچ نامکمل')}</p>
+            <p>{item.inspected ? t('Officer inspection complete','افسر کا معائنہ مکمل') : t('No completed officer inspection','افسر کا مکمل معائنہ موجود نہیں')}</p>
+            <p>{item.partial_allowed ? t('Partial purchase allowed','جزوی خریداری کی اجازت') : t('Full lot only','صرف پوری فصل')}</p>
+            <div className="grain-grid evidence-grid">{item.photos.map(photo=><img key={photo} loading="lazy" src={'/api/crops/photos/'+photo}
+              alt={t('Farmer crop photograph','کسان کی فصل کی تصویر')}/>)}</div>
+          </details>
+          {!farmer && !admin && <div className="actions">
+            <button className="secondary" disabled={busy} onClick={()=>void submit('/'+item.id+'/save',JSON.stringify({saved:!item.saved}),'application/json')}>
+              {item.saved ? t('Unsave listing','محفوظ فہرست سے ہٹائیں') : t('Save listing','فہرست محفوظ کریں')}</button>
+            {item.contact_phone && <a className="document-link" href={'https://wa.me/'+item.contact_phone.replace(/^\+?92|^0/,'92')+
+              '?text='+encodeURIComponent('السلام علیکم، مجھے فصل KK-'+item.reference+' ('+ur+' '+item.variety+') کے بارے میں معلومات درکار ہیں۔')}
+              target="_blank" rel="noreferrer">WhatsApp</a>}
+          </div>}
+          {(farmer||admin) && <div className="actions">
+            {farmer&&['draft','paused'].includes(item.status) && <button className="secondary" disabled={busy} onClick={()=>void edit(item.id)}>
+              {t('Edit details','تفصیلات تبدیل کریں')}</button>}
+            {farmer && ['published','paused'].includes(item.status) && <button className="secondary" disabled={busy} onClick={()=>void submit('/'+item.id+'/visibility',
+              JSON.stringify({action:item.status==='paused'?'resume':'pause'}),'application/json')}>
+              {item.status==='paused'?t('Resume listing','فہرست دوبارہ دکھائیں'):t('Pause listing','فہرست روکیں')}</button>}
+            <button className="secondary" disabled={busy} onClick={()=>{
+              if(window.confirm(t('Remove this listing?','کیا یہ فصل ہٹا دیں؟')))
+                void submit('/'+item.id+'/visibility',JSON.stringify({action:'remove'}),'application/json')
+            }}>{t('Remove listing','فہرست ہٹائیں')}</button>
+          </div>}
+          {!farmer && !admin && <>{Number(item.available) > 0 && <MakeOffer listingId={item.id} unit={item.unit} t={t} />}<BuyerReport listingId={item.id} t={t} /></>}
+          {farmer && item.status === 'published' && <RequestInspection listingId={item.id} t={t} />}
+          {item.status === 'draft' && <button className="secondary" onClick={() => {
+            if (photoUrl) URL.revokeObjectURL(photoUrl)
+            preview(''); select(item.id)
+          }}>{t('Resume draft', 'مسودہ جاری رکھیں')}</button>}
+        </article>
+      })}
+      <div className="actions">
+        {offset > 0 && <button className="secondary" onClick={() => setOffset(Math.max(0,offset-20))}>{t('Previous listings', 'پچھلی فصلیں')}</button>}
+        {rows.data?.length === 20 && <button className="secondary" onClick={() => setOffset(offset+20)}>
+          {t('Older listings', 'پرانی فصلیں')}</button>}
+      </div>
+    </section>
+  </>
+}
+
