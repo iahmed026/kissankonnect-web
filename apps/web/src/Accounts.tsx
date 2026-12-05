@@ -1,3 +1,4 @@
+import { maximumPasswordLength, minimumPasswordLength } from '../../../packages/shared/accounts.js'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
@@ -47,8 +48,8 @@ export function PasswordHelp({t}:{t:T}){
       finally{setBusy(false)}
     }}>
       <label>{t('Recovery credential from the administrator','منتظم کا دیا ہوا بحالی کوڈ')}<input dir="ltr" name="token" required autoComplete="off"/></label>
-      <label>{t('New eight-digit password','نیا آٹھ ہندسوں کا پاس ورڈ')}<input name="password" type="password" inputMode="numeric" pattern="[0-9]{8}" required autoComplete="new-password"/></label>
-      <label>{t('Confirm new password','نئے پاس ورڈ کی تصدیق')}<input name="confirm" type="password" inputMode="numeric" pattern="[0-9]{8}" required autoComplete="new-password"/></label>
+      <label>{t('New eight-digit password','نیا آٹھ ہندسوں کا پاس ورڈ')}<input name="password" type="password" minLength={minimumPasswordLength} maxLength={maximumPasswordLength} required autoComplete="new-password"/></label>
+      <label>{t('Confirm new password','نئے پاس ورڈ کی تصدیق')}<input name="confirm" type="password" minLength={minimumPasswordLength} maxLength={maximumPasswordLength} required autoComplete="new-password"/></label>
       <button disabled={busy}>{t('Reset password','پاس ورڈ تبدیل کریں')}</button>
     </form>
     {feedback&&<p role="status">{feedback}</p>}

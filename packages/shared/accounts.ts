@@ -2,16 +2,16 @@ import { z } from 'zod'
 
 export const cnic = z.string().trim().regex(/^(?:[0-9]{13}|[0-9]{5}-[0-9]{7}-[0-9])$/)
   .transform(value => value.replaceAll('-', ''))
-export const digits = z.string().regex(/^[0-9]{8}$/)
-export const password = digits.refine(value =>
-  !/^(\d)\1{7}$/.test(value) &&
-  !['12345678', '87654321', '01234567', '11223344', '12341234'].includes(value))
+export const minimumPasswordLength = 9
+export const maximumPasswordLength = 128
+export const existingPassword = z.string().min(1).max(maximumPasswordLength)
+export const password = existingPassword.min(minimumPasswordLength)
 export const language = z.enum(['en', 'ur'])
 export const role = z.enum(['farmer', 'buyer', 'inspector', 'admin'])
-export const identity = z.object({ cnic, password: digits })
+export const identity = z.object({ cnic, password: existingPassword })
 const text = z.string().trim().min(2).max(160)
 export const registration = z.object({
-  cnic, password, confirm: digits, name: text,
+  cnic, password, confirm: password, name: text,
   role: z.enum(['farmer', 'buyer', 'inspector']),
   phone: z.string().trim().regex(/^(?:\+92|0)3[0-9]{9}$/),
   province: text, district: text, tehsil: text, local: text,

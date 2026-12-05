@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import express from 'express'
 import { privatePhotos } from './photos.js'
 import { z } from 'zod'
-import { cnic, digits, password, role } from '../../../packages/shared/accounts.js'
+import { cnic, password, role } from '../../../packages/shared/accounts.js'
 import { database, HttpError, transaction } from './database.js'
 import { cnicLookup, hashPassword, ipLookup } from './security.js'
 
@@ -137,7 +137,7 @@ export function accounts(account:(token:unknown)=>Promise<Actor>,cookie:string) 
     res.json({token:command.decision==='approved'?token:null})
   })
   router.post('/auth/reset',async(req,res)=>{
-    const input=z.object({token:z.string().regex(/^[\w-]{43}$/),password,confirm:digits})
+    const input=z.object({token:z.string().regex(/^[\w-]{43}$/),password,confirm:password})
       .refine(fields=>fields.password===fields.confirm).parse(req.body)
     const tokenHash=hash(input.token)
     const {rows:[valid]}=await database().query(

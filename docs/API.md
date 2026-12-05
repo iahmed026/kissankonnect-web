@@ -6,7 +6,7 @@ The browser uses same-origin cookies. Mutating requests must supply the configur
 | --- | --- | --- |
 | GET | /api/health | Checks accounts schema connectivity and Gemini configuration presence |
 | POST | /api/auth/register | Public farmer, buyer and inspector registration. Inspector applications require a qualification photo |
-| POST | /api/auth/login | Identifies the account by CNIC and validates the eight-digit password |
+| POST | /api/auth/login | Identifies the account by CNIC and verifies the account password |
 | GET / POST | /api/auth/session, /api/auth/logout | Reads the current account or revokes current session |
 | POST | /api/auth/language | Stores account language |
 | POST | /api/auth/recovery, /api/auth/reset | Requests manual review or redeems a one-time credential |

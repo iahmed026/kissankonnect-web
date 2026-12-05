@@ -50,7 +50,7 @@ try {
   await socket.start()
   const port = await availablePort()
   const origin = 'http://127.0.0.1:' + port
-  const pin = '05291738'
+  const pin = '0Grain!29'
   const runtime = {
     ...process.env, NODE_ENV: 'test', PORT: String(port), WEB_ORIGIN: origin,
     DATABASE_URL: 'postgresql://postgres@' + socket.getServerConn() + '/postgres',
@@ -227,7 +227,7 @@ try {
   const {data:{token}}=await call('/admin/recovery/'+recovery.id,200,{cookie:adminCookie,values:{
     decision:'approved',manuallyReviewed:true,note:'Account manually reviewed for test fixture.',
   }})
-  const reset={token,password:'09243615',confirm:'09243615'}
+  const reset={token,password:'0Harvest!29',confirm:'0Harvest!29'}
   await call('/auth/reset',204,{values:reset})
   await call('/auth/reset',409,{values:reset})
   await call('/auth/session',401,{cookie:farmerCookie})

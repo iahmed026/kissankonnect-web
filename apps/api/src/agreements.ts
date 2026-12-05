@@ -1,7 +1,7 @@
 import express from 'express'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
-import { cnic, digits } from '../../../packages/shared/accounts.js'
+import { cnic, existingPassword } from '../../../packages/shared/accounts.js'
 import { database, HttpError, transaction } from './database.js'
 import { cnicLookup, verifyPassword } from './security.js'
 
@@ -12,7 +12,7 @@ const delivery = z.object({
   quality: detail, cancellation: detail, resolution: detail,
 })
 const consent = z.object({
-  name: z.string().trim().min(2).max(160), cnic, password: digits,
+  name: z.string().trim().min(2).max(160), cnic, password: existingPassword,
   accepted: z.literal(true), delivery: delivery.optional(), hash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 })
 

@@ -1,3 +1,4 @@
+import { maximumPasswordLength, minimumPasswordLength } from '../../../packages/shared/accounts.js'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
@@ -207,8 +208,8 @@ function App() {
         <label>{t('CNIC number', 'شناختی کارڈ نمبر')}<input required dir="ltr" inputMode="numeric" placeholder="00000-0000000-0" {...register('cnic')} /></label>
         <label>{t('Eight-digit password', 'آٹھ ہندسوں کا پاس ورڈ')}
           <span className="password">
-            <input required dir="ltr" type={showPassword ? 'text' : 'password'} inputMode="numeric"
-              pattern="[0-9]{8}" maxLength={8} autoComplete={signup ? 'new-password' : 'current-password'} {...register('password')} />
+            <input required dir="ltr" type={showPassword ? 'text' : 'password'}
+              minLength={signup ? minimumPasswordLength : undefined} maxLength={maximumPasswordLength} autoComplete={signup ? 'new-password' : 'current-password'} {...register('password')} />
             <button type="button" className="secondary" onClick={() => setShowPassword(!showPassword)}
               aria-label={showPassword ? t('Hide password', 'پاس ورڈ چھپائیں') : t('Show password', 'پاس ورڈ دکھائیں')}>
               {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -216,7 +217,7 @@ function App() {
           </span>
         </label>
         {signup && <label>{t('Confirm password', 'پاس ورڈ کی تصدیق')}
-          <input required type={showPassword ? 'text' : 'password'} inputMode="numeric" pattern="[0-9]{8}" maxLength={8} {...register('confirm')} />
+          <input required type={showPassword ? 'text' : 'password'} minLength={minimumPasswordLength} maxLength={maximumPasswordLength} autoComplete="new-password" {...register('confirm')} />
         </label>}
         {signup && registeringRole === 'inspector' && ([
           ['qualifications', 'Qualifications', 'تعلیمی قابلیت'], ['experience', 'Inspection experience', 'معائنہ کا تجربہ'],

@@ -1,3 +1,4 @@
+import { maximumPasswordLength } from '../../../packages/shared/accounts.js'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Rate, ReportIssue } from './Feedback'
@@ -54,7 +55,7 @@ function Sign({ item, t, pending, post }: {
     <label>{t('Registered name', 'رجسٹرڈ نام')}<input required name="name" autoComplete="name" /></label>
     <label>{t('Registered CNIC', 'رجسٹرڈ شناختی کارڈ')}<input required dir="ltr" inputMode="numeric" name="cnic" /></label>
     <label>{t('Eight-digit password', 'آٹھ ہندسوں کا پاس ورڈ')}<input required type="password" dir="ltr" name="password"
-      autoComplete="current-password" inputMode="numeric" pattern="[0-9]{8}" maxLength={8} /></label>
+      autoComplete="current-password" maxLength={maximumPasswordLength} /></label>
     <label className="terms"><input type="checkbox" name="accepted" required />{
       t('I accept the agreement and the listed conditions.', 'میں معاہدے اور درج شرائط کو قبول کرتا ہوں۔')}</label>
     <button disabled={pending}>{t('Accept agreement', 'معاہدہ قبول کریں')}</button>
