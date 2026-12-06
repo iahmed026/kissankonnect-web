@@ -28,7 +28,7 @@ const stages = [
   ['Photograph the lot, open sack or container.', 'ذخیرے، کھلی بوری یا برتن کی تصویر لیں۔'],
 ]
 
-export function Market({ farmer, admin = false, userId, t, prepared }: { farmer: boolean; admin?: boolean; userId: string; t: (en: string, ur: string) => string; prepared: Prepared | null }) {
+export function Market({ farmer, admin = false, userId, t, prepared, view, onEdit }: { farmer: boolean; admin?: boolean; userId: string; t: (en: string, ur: string) => string; prepared: Prepared | null; view: string; onEdit: () => void }) {
   const [crop, choose] = useState('wheat')
   const [editing,setEditing] = useState('')
   const [estimated,setEstimated] = useState('')
@@ -86,10 +86,12 @@ export function Market({ farmer, admin = false, userId, t, prepared }: { farmer:
   const [photoUrl, preview] = useState('')
   const [offset, setOffset] = useState(0)
   const [criteria, setCriteria] = useState<Record<string,string>>({})
+  useEffect(() => setOffset(0), [view])
+  const listingFilter: Record<string, string> = view === 'saved' ? { saved: 'true' } : view === 'reports' ? { inspected: 'true' } : {}
   const rows = useQuery({
-    queryKey: ['crops', userId, filter, offset, criteria],
+    queryKey: ['crops', userId, filter, offset, criteria, view],
     queryFn: async () => {
-      const query = new URLSearchParams({ ...criteria, offset: String(offset) })
+      const query = new URLSearchParams({ ...criteria, ...listingFilter, offset: String(offset) })
       if (filter) query.set('crop', filter)
 
       const response = await fetch('/api/crops?' + query)
@@ -152,13 +154,13 @@ export function Market({ farmer, admin = false, userId, t, prepared }: { farmer:
       if(draftForm.current){
         recover(draftForm.current,data)
         setEditing(id)
-        document.getElementById('crops')?.scrollIntoView()
+        onEdit()
       }
     }catch{report(t('Could not open this draft.','یہ مسودہ نہیں کھل سکا۔'))}
   }
 
   return <>
-    {farmer && <section className="panel" id="crops">
+    {farmer && <section className="panel" id="crops" hidden={view === 'my-crops'}>
       <h2>{editing?t('Edit crop draft','فصل کا مسودہ تبدیل کریں'):t('Sell a crop', 'فصل فروخت کریں')}</h2>
       <form ref={draftForm} onInput={event=>remember(event.currentTarget)} onSubmit={save}>
         <div className="grain-grid">{grains.filter(([id])=>settings.data?.supported_crops.includes(id) ?? true).map(([id, en, ur]) => <button key={id} type="button"
@@ -189,7 +191,7 @@ export function Market({ farmer, admin = false, userId, t, prepared }: { farmer:
       </form>
     </section>}
     {notice && <p role="status">{notice}</p>}
-    {listing?.status === 'draft' && <section className="panel">
+    {view !== 'my-crops' && listing?.status === 'draft' && <section className="panel">
       <h2>{t('Crop photo check', 'فصل کی تصاویر کی جانچ')} · KK-{listing.reference}</h2>
       <p>{t('AI visual screening checks visible grain quality. An officer can measure grain quality in person.',
         'تصویری جانچ اناج کی ظاہری حالت دیکھتی ہے۔ افسر موقع پر اناج کے معیار کی پیمائش کر سکتا ہے۔')}</p>
@@ -228,8 +230,8 @@ export function Market({ farmer, admin = false, userId, t, prepared }: { farmer:
         }
       }}>{t('Publish listing', 'فصل شائع کریں')}</button>}
     </section>}
-    <section className="panel">
-      <h2 id={farmer ? undefined : "crops"}>{farmer ? t('My crops', 'میری فصلیں') : admin ? t('Grain listing oversight', 'اناج کی فہرستوں کی نگرانی') : t('Grain marketplace', 'اناج منڈی')}</h2>
+    <section className="panel" hidden={farmer && view === 'crops'}>
+      <h2 id={farmer ? undefined : "crops"}>{farmer ? t('My crops', 'میری فصلیں') : admin ? t('Grain listing oversight', 'اناج کی فہرستوں کی نگرانی') : view === 'saved' ? t('Saved grains', 'محفوظ اناج') : view === 'reports' ? t('Inspection reports', 'معائنہ رپورٹس') : t('Grain marketplace', 'اناج منڈی')}</h2>
       {!farmer && <label>{t('Filter by grain', 'اناج کے لحاظ سے دیکھیں')}<select value={filter} onChange={event => {
         setOffset(0); setFilter(event.target.value)
       }}><option value="">{t('All grains', 'تمام اناج')}</option>
@@ -304,7 +306,7 @@ export function Market({ farmer, admin = false, userId, t, prepared }: { farmer:
           {farmer && item.status === 'published' && <RequestInspection listingId={item.id} t={t} />}
           {item.status === 'draft' && <button className="secondary" onClick={() => {
             if (photoUrl) URL.revokeObjectURL(photoUrl)
-            preview(''); select(item.id)
+            preview(''); select(item.id); onEdit()
           }}>{t('Resume draft', 'مسودہ جاری رکھیں')}</button>}
         </article>
       })}

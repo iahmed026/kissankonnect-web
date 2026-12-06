@@ -137,7 +137,7 @@ export function BuyerReport({ listingId, t }: { listingId: string; t: T }) {
   </details>
 }
 
-export function Inspections({ userId, role, t, locale }: { userId: string; role: string; t: T; locale: string }) {
+export function Inspections({ userId, role, t, locale, view }: { userId: string; role: string; view: string; t: T; locale: string }) {
   const [message, feedback] = useState('')
   const [busy, setBusy] = useState(false)
   const query = useQuery({ queryKey: ['inspections', userId], refetchInterval: 8000, queryFn: async () => {
@@ -161,9 +161,10 @@ export function Inspections({ userId, role, t, locale }: { userId: string; role:
     const report = Object.fromEntries(reportFields.map(([key]) => [key, data.get(key) || (key === 'comments' ? '' : null)]))
     void perform('/' + job.id + '/action', { action: 'submit', report })
   }
+  const jobs = query.data?.filter(job => view === 'reports' ? job.status === 'completed' : view === 'schedule' ? Boolean(job.visit_at) : true)
   return <section className="panel" id="inspections">
     <h2>{t('Professional inspections', 'پیشہ ورانہ معائنے')}</h2>
-    {role === 'inspector' && <details><summary>{t('Availability', 'دستیابی')}</summary>
+    {role === 'inspector' && <details open={view === 'dispatch'}><summary>{t('Availability', 'دستیابی')}</summary>
       <form onSubmit={event => {
         event.preventDefault()
         void perform('/availability', { available: true, ...position(event.currentTarget) })
@@ -180,8 +181,8 @@ export function Inspections({ userId, role, t, locale }: { userId: string; role:
     {message && <p role="status">{message}</p>}
     {query.isPending && <p>{t('Loading inspections…', 'معائنے لوڈ ہو رہے ہیں…')}</p>}
     {query.isError && <button onClick={() => void query.refetch()}>{t('Retry loading inspections', 'معائنے دوبارہ لوڈ کریں')}</button>}
-    {query.data?.length === 0 && <p>{t('No inspections to show.', 'کوئی معائنہ موجود نہیں۔')}</p>}
-    {query.data?.map(job => <article key={job.id}>
+    {jobs?.length === 0 && <p>{t('No inspections to show.', 'کوئی معائنہ موجود نہیں۔')}</p>}
+    {jobs?.map(job => <article key={job.id}>
       <div>
         <strong>IN-{job.reference} · KK-{job.listing_reference} · {t(...states[job.status])}</strong>
         <p>{job.variety} · PKR {job.quoted_amount_pkr}</p>

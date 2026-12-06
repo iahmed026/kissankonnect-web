@@ -13,10 +13,9 @@ type SpeechWindow = Window & {
   SpeechRecognition?:new()=>Recognition; webkitSpeechRecognition?:new()=>Recognition;
 }
 
-export function Assistant({ farmer,language,t,prepare }: {
-  farmer:boolean;language:string;t:T;prepare:(value:Prepared)=>void
+export function Assistant({ farmer,language,t,prepare,visible,setVisible }: {
+  farmer:boolean;language:string;t:T;prepare:(value:Prepared)=>void;visible:boolean;setVisible:(visible:boolean)=>void
 }) {
-  const [visible,setVisible] = useState(false)
   const [message,setMessage] = useState('')
   const [answer,setAnswer] = useState<Answer|null>(null)
   const [feedback,setFeedback] = useState('')
@@ -47,7 +46,7 @@ export function Assistant({ farmer,language,t,prepare }: {
     agreements:['Open agreements','معاہدے کھولیں'],inspections:['Open inspections','معائنے کھولیں'],
   }
   return <>
-    <button className="secondary" aria-expanded={visible} onClick={() => setVisible(!visible)}>{t('AI assistant','اے آئی معاون')}</button>
+    <button className="workspace-assistant" aria-expanded={visible} onClick={() => setVisible(!visible)}>{t('AI assistant','اے آئی معاون')}</button>
     {visible && <section className="assistant panel" aria-label={t('AI assistant','اے آئی معاون')}>
       <h2>{t('AI assistant','اے آئی معاون')}</h2>
       <form onSubmit={ask}>

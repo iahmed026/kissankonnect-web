@@ -21,6 +21,10 @@ test('a signed-in buyer is redirected to the buyer dashboard', async ({ page }) 
       await route.fulfill({
         json: { id: 'buyer-browser-fixture', name: 'Browser test buyer', role: 'buyer', language: 'en' },
       })
+    } else if (path.endsWith('/dashboard')) {
+      await route.fulfill({ json: { metrics: { listings: 3, inspections: 0, offers: 0, agreements: 0 }, recent: [
+        { id: 'fixture-listing', title: 'wheat', quantity: '120', unit: 'maund', price: '3450', district: 'Multan' },
+      ] } })
     } else if (path.endsWith('/marketplace/settings')) {
       await route.fulfill({ json: { supported_crops: ['wheat', 'rice', 'maize'] } })
     } else if (path.endsWith('/profile')) {
@@ -29,9 +33,11 @@ test('a signed-in buyer is redirected to the buyer dashboard', async ({ page }) 
   })
   await page.goto('/admin')
   await expect(page).toHaveURL(/\/buyer$/)
-  await expect(page.getByRole('heading', { name: 'Buyer dashboard' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Buyer Workspace' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Discover trusted grain listings.' })).toBeVisible()
-  await page.getByRole('navigation').getByRole('link', { name: 'Marketplace' }).click()
+  await expect(page.getByRole('heading', { name: 'Recently listed grains' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '3 Grain listings' })).toBeVisible()
+  await page.getByRole('navigation').getByRole('link', { name: 'Grain Marketplace' }).click()
   await expect(page.getByRole('heading', { name: 'Grain marketplace' })).toBeVisible()
 
   await page.setViewportSize({ width: 360, height: 800 })
@@ -70,3 +76,52 @@ test('registration filters districts and localities and clears dependent selecti
   await city.selectOption('__other__')
   await expect(page.getByLabel('Locality name')).toBeVisible()
 })
+
+for (const role of ['farmer', 'buyer', 'inspector', 'admin']) {
+  test(`${role} dashboard fits phones and tablets`, async ({ page }) => {
+    await page.route('**/api/**', route => {
+      const endpoint = new URL(route.request().url()).pathname
+      const json = endpoint === '/api/auth/session' ? { id: 'responsive-fixture', name: 'Responsive test account', role, language: 'en' } :
+        endpoint === '/api/dashboard' ? { metrics: {}, recent: [] } :
+          endpoint === '/api/marketplace/settings' ? { supported_crops: ['wheat'] } : []
+      return route.fulfill({ json })
+    })
+    await page.goto('/' + role)
+    const hero = page.locator('main .banner')
+    await expect(hero).toBeVisible()
+    for (const width of [320, 390, 760, 820, 1366]) {
+      await page.setViewportSize({ width, height: 850 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      if (role === 'farmer') {
+        const banner = hero.locator('img')
+        if (width <= 760) {
+          await expect(banner).toBeHidden()
+          await expect(hero.getByRole('heading', { name: 'Your harvest. Your marketplace.' })).toBeVisible()
+        } else {
+          await expect.poll(() => banner.evaluate((img: HTMLImageElement) => {
+            const bounds = img.getBoundingClientRect()
+            return Math.abs(bounds.height - bounds.width * img.naturalHeight / img.naturalWidth)
+          })).toBeLessThan(1)
+        }
+      }
+      if (width <= 760) {
+        const action = await hero.getByRole('link').boundingBox()
+        expect(action?.height).toBeGreaterThanOrEqual(44)
+        if (role === 'farmer') {
+          const voice = hero.getByRole('button', { name: 'Voice Help' })
+          if (await voice.count()) {
+            const voiceBounds = await voice.boundingBox()
+            expect(voiceBounds?.y).toBe(action?.y)
+          }
+        }
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 850 })
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeHidden()
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    await expect(page.getByRole('button', { name: 'Close navigation' })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    await page.getByRole('button', { name: 'Close navigation' }).click()
+    await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused()
+  })
+}

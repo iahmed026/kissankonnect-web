@@ -1,3 +1,4 @@
+import { dashboardOverview } from './dashboard.js'
 import cookieParser from 'cookie-parser'
 import { market } from './market.js'
 import { disputeEvidence } from './dispute-evidence.js'
@@ -135,6 +136,7 @@ async function account(token: unknown) {
   return user
 }
 
+app.get('/api/dashboard', async (req, res) => res.json(await dashboardOverview(await account(req.cookies[cookieName]))))
 app.get('/api/auth/session', async (req, res) => res.json(await account(req.cookies[cookieName])))
 app.post('/api/auth/language', async (req, res) => {
   const user = await account(req.cookies[cookieName])

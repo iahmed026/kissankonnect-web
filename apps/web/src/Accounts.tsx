@@ -85,7 +85,7 @@ export function ProfilePanel({userId,t}:{userId:string;t:T}){
   </section>
 }
 
-export function Administration({userId,t,locale}:{userId:string;t:T;locale:string}){
+export function Administration({userId,t,locale,showAudit}:{userId:string;t:T;locale:string;showAudit:boolean}){
   const [selectedRole,setSelectedRole]=useState('')
   const [status,setStatus]=useState('')
   const [search,setSearch]=useState('')
@@ -101,7 +101,7 @@ export function Administration({userId,t,locale}:{userId:string;t:T;locale:strin
     return request<Person[]>('admin/accounts?'+query)
   }})
   const recovery=useQuery({queryKey:['recovery',userId],queryFn:()=>request<Recovery[]>('admin/recovery'),refetchInterval:10000})
-  const audit=useQuery({queryKey:['audit',userId],queryFn:()=>request<Audit[]>('admin/audit'),enabled:auditOpen})
+  const audit=useQuery({queryKey:['audit',userId],queryFn:()=>request<Audit[]>('admin/audit'),enabled:auditOpen || showAudit})
   const stamp=(value:string)=>new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Karachi'}).format(new Date(value))
   async function accountAction(person:Person,action:string,label:string){
     if(!window.confirm(label+' · '+person.name+'?'))return
@@ -166,7 +166,7 @@ export function Administration({userId,t,locale}:{userId:string;t:T;locale:strin
         <button value="rejected" className="secondary" disabled={busy}>{t('Reject request','درخواست مسترد کریں')}</button>
       </div>
     </form>)}
-    <details onToggle={event=>setAuditOpen(event.currentTarget.open)}>
+    <details open={showAudit || undefined} onToggle={event=>setAuditOpen(event.currentTarget.open)}>
       <summary>{t('Recent audit history','حالیہ آڈٹ ریکارڈ')}</summary>
       {audit.data?.map(item=><article key={item.id}><div><strong>{item.action}</strong><p>{item.actor} · {item.subject}</p></div><time>{stamp(item.created_at)}</time></article>)}
     </details>

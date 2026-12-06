@@ -151,6 +151,12 @@ try {
   }
   assert.equal((await call('/crops',200,{cookie:buyerCookie})).data.length,0)
   await publish()
+  assert.equal((await call('/dashboard',200,{cookie:farmerCookie})).data.metrics.listings,1)
+  const buyerOverview=(await call('/dashboard',200,{cookie:buyerCookie})).data
+  assert.equal(buyerOverview.metrics.listings,1)
+  assert.equal(buyerOverview.recent[0].id,crop.id)
+  assert.equal((await call('/dashboard',200,{cookie:adminCookie})).data.metrics.listings,1)
+  await call('/dashboard',401,{})
   assert.equal((await call('/crops',200,{cookie:buyerCookie})).data[0].id,crop.id)
   await call(base+'/save',204,{cookie:buyerCookie,values:{saved:true}})
   assert.equal((await call('/crops?saved=true&search=Test&maximumPriceKg=100&minimumKg=1000',200,{cookie:buyerCookie})).data[0].id,crop.id)
@@ -162,6 +168,9 @@ try {
 
   const {data:inspection}=await call('/inspections',201,{cookie:farmerCookie,
     values:{listingId:crop.id,latitude:31.51,longitude:74.31,feeAccepted:900}})
+  const officerOverview=(await call('/dashboard',200,{cookie:officerCookie})).data
+  assert.equal(officerOverview.metrics.incoming,1)
+  assert.equal(officerOverview.recent[0].title,'wheat')
   const job='/inspections/'+inspection.id+'/action'
   await call(job,204,{cookie:officerCookie,values:{action:'accept'}})
   await call(job,204,{cookie:officerCookie,values:{action:'arrive'}})

@@ -1,3 +1,5 @@
+import { Dashboard, workspaceMenu } from './Dashboard'
+import type { Overview, Role } from './Dashboard'
 import { pakistanLocations } from './pakistanLocations'
 import { maximumPasswordLength, minimumPasswordLength } from '../../../packages/shared/accounts.js'
 import { useEffect, useState } from 'react'
@@ -5,7 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { Bell, Eye, EyeOff, Languages, LogOut } from 'lucide-react'
+import { Bell, Eye, EyeOff, Languages, LogOut, Menu, X } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { Market } from './Market'
 import { Settings } from './Settings'
@@ -21,14 +23,13 @@ import '@fontsource/noto-nastaliq-urdu/arabic-400.css'
 import './styles.css'
 
 type Language = 'en' | 'ur'
-type Role = 'farmer' | 'buyer' | 'inspector' | 'admin'
 type User = { id: string; name: string; role: Role; language: Language }
 type Notice = { id: string; category: string; created_at: string; read_at: string | null }
 type Application = { id: string; name: string; qualifications: string; experience: string; service_district: string; service_radius_km: number; has_qualification: boolean }
 
 const titles: Record<Role, [string, string]> = {
-  farmer: ['Farmer dashboard', 'کسان ڈیش بورڈ'], buyer: ['Buyer dashboard', 'خریدار ڈیش بورڈ'],
-  inspector: ['Inspection officer dashboard', 'معائنہ افسر ڈیش بورڈ'], admin: ['Administration', 'انتظامیہ'],
+  farmer: ['Farmer Workspace', 'کسان ڈیش بورڈ'], buyer: ['Buyer Workspace', 'خریدار ڈیش بورڈ'],
+  inspector: ['Inspection Officer Workspace', 'معائنہ افسر ڈیش بورڈ'], admin: ['Admin Review Workspace', 'انتظامیہ'],
 }
 const messages: Record<string, [string, string]> = {
   offer_received: ['New buyer offer', 'خریدار کی نئی پیشکش'],
@@ -111,6 +112,7 @@ function App() {
 
   useEffect(() => {
     if (!menuOpen) return
+    document.getElementById('menu-close')?.focus()
     function onEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setMenuOpen(false)
@@ -315,127 +317,147 @@ function App() {
   }
 
   const requested = location.hash.slice(1)
-  const rolePages: Record<Role, string[]> = {
-    farmer: ['crops', 'offers', 'agreements', 'inspections'],
-    buyer: ['crops', 'offers', 'agreements'],
-    inspector: ['inspections'],
-    admin: ['crops', 'agreements', 'inspections', 'approvals', 'administration', 'settings'],
-  }
-  const available = ['notifications', 'feedback', 'profile', ...(user ? rolePages[user.role] : [])]
-  const page = available.includes(requested) ? requested : 'home'
+  const menu = user ? workspaceMenu[user.role] : []
+  const activeItem = menu.find(([id]) => id === requested)
+  const page = activeItem ? activeItem[4] ?? activeItem[0] : requested === 'profile' ? 'profile' : 'home'
+  const activePage = activeItem?.[0] ?? page
   const title = user ? t(...titles[user.role]) : 'KissanKonnect'
-  const primary = user?.role === 'inspector' ? 'inspections' : user?.role === 'admin' ? 'feedback' : 'crops'
-  const primaryLabel = user?.role === 'inspector' ? t('Open assignments', 'معائنے کھولیں') :
-    user?.role === 'admin' ? t('Review disputes', 'شکایات دیکھیں') :
-      user?.role === 'buyer' ? t('Browse grain', 'اناج دیکھیں') : t('Sell my crop', 'فصل فروخت کریں')
-  const brand = <><span className="logo-icon" aria-hidden="true">🌿</span><strong>Kissan<span>Konnect</span></strong></>
+  const [assistantOpen, setAssistantOpen] = useState(false)
+  const canUseAssistant = user?.role === 'farmer' || user?.role === 'buyer'
+  const overview = useQuery({
+    queryKey: ['dashboard', user?.id],
+    queryFn: () => api<Overview>('/dashboard'),
+    enabled: Boolean(user && page === 'home'),
+    refetchInterval: 8000,
+  })
+  const unread = notices.data?.filter(note => !note.read_at).length ?? 0
+  const formatTime = new Intl.DateTimeFormat(language === 'ur' ? 'ur-PK' : 'en-PK',
+    { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' })
+  const recentMessages = notices.data?.length ? notices.data.slice(0, 3).map(note =>
+    <article key={note.id} className="dashboard-row">
+      <div><strong>{translate(note.category)}</strong><small>{formatTime.format(new Date(note.created_at))}</small></div>
+    </article>) : <p>{t('No messages yet. Updates from other dashboards will appear here.', 'ابھی کوئی پیغام نہیں۔ دوسرے ڈیش بورڈز کی اطلاعات یہاں ظاہر ہوں گی۔')}</p>
+  async function changeLanguage(next: Language) {
+    try {
+      if (user) {
+        await api('/auth/language', { language: next })
+        cache.setQueryData(['session'], { ...user, language: next })
+      }
+      setLanguage(next)
+    } catch (error) { setFeedback((error as Error).message) }
+  }
+  async function signOut() {
+    try {
+      await api('/auth/logout', {})
+      cache.setQueryData(['session'], null)
+      cache.removeQueries({ queryKey: ['dashboard'] })
+      cache.removeQueries({ queryKey: ['notifications'] })
+      cache.removeQueries({ queryKey: ['applications'] })
+      cache.removeQueries({ queryKey: ['crops'] })
+      cache.removeQueries({ queryKey: ['offers'] })
+      cache.removeQueries({ queryKey: ['inspections'] })
+      cache.removeQueries({ queryKey: ['report'] })
+      cache.removeQueries({ queryKey: ['evidence'] })
+      cache.removeQueries({ queryKey: ['agreements'] })
+      cache.removeQueries({ queryKey: ['disputes'] })
+      cache.removeQueries({ queryKey: ['dispute-evidence'] })
+      cache.removeQueries({ queryKey: ['reviews'] })
+      cache.removeQueries({ queryKey: ['messages'] })
+      cache.removeQueries({ queryKey: ['profile'] })
+      cache.removeQueries({ queryKey: ['accounts'] })
+      cache.removeQueries({ queryKey: ['recovery'] })
+      cache.removeQueries({ queryKey: ['audit'] })
+      setAssistantOpen(false)
+      setPrepared(null)
+    } catch (error) { setFeedback((error as Error).message) }
+    setMenuOpen(false)
+  }
+  const brand = <><span className="logo-icon" aria-hidden="true">{user ? '🌾' : '🌿'}</span><span className="brand-wordmark"><strong>Kissan<span>Konnect</span></strong>{user && <small>GROW · SELL · PROSPER</small>}</span></>
   const voiceButton = 'speechSynthesis' in window && <button type="button" className="hero-action" onClick={() => {
+    if (canUseAssistant) { setAssistantOpen(true); setMenuOpen(false); return }
     const utterance = new SpeechSynthesisUtterance(t('Use the workspace menu to access your dashboard and account.', 'اپنے ڈیش بورڈ اور اکاؤنٹ تک رسائی کے لیے مینیو استعمال کریں۔'))
     utterance.lang = language === 'ur' ? 'ur-PK' : 'en-PK'
     window.speechSynthesis.cancel()
     window.speechSynthesis.speak(utterance)
-  }}>{t('Play voice guidance', 'صوتی رہنمائی سنیں')}</button>
+  }}>{t('Voice Help', 'صوتی مدد')}</button>
 
   return <div className={user ? 'workspace-shell' + (menuOpen ? ' mobile-open' : '') : 'auth-root'}>
     {user && <>
       {menuOpen && <button type="button" className="mobile-scrim" aria-label={t('Close menu', 'مینیو بند کریں')} onClick={() => setMenuOpen(false)} />}
       <aside className="sidebar" id="dashboard-menu">
-        <Link to={'/' + user.role} className="workspace-brand" onClick={() => setMenuOpen(false)}>{brand}</Link>
+        <div className="sidebar-heading">
+          <Link to={'/' + user.role} className="workspace-brand" onClick={() => setMenuOpen(false)}>{brand}</Link>
+          <button type="button" id="menu-close" className="secondary sidebar-close" aria-label={t('Close navigation', 'مینیو بند کریں')} onClick={() => {
+            setMenuOpen(false)
+            document.getElementById('menu-toggle')?.focus()
+          }}><X size={18} aria-hidden="true" /></button>
+        </div>
         <p className="nav-heading">{t('Connected workspace', 'مشترکہ ورک اسپیس')}</p>
         <nav aria-label={t('Dashboard menu', 'ڈیش بورڈ مینیو')}>
-              <Link to="#home" aria-current={page === 'home' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Dashboard', 'ڈیش بورڈ')}</Link>
-              <Link to="#notifications" aria-current={page === 'notifications' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Notifications', 'اطلاعات')}</Link>
-              {(user.role === 'farmer' || user.role === 'buyer') && <>
-                <Link to="#crops" aria-current={page === 'crops' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{user.role === 'farmer' ? t('Sell crops', 'فصل فروخت کریں') : t('Marketplace', 'اناج منڈی')}</Link>
-                <Link to="#offers" aria-current={page === 'offers' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Offers and messages', 'پیشکشیں اور پیغامات')}</Link>
-              </>}
-              {user.role !== 'inspector' && <Link to="#agreements" aria-current={page === 'agreements' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Agreements and orders', 'معاہدے اور آرڈرز')}</Link>}
-              {user.role !== 'buyer' && <Link to="#inspections" aria-current={page === 'inspections' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Inspections', 'معائنے')}</Link>}
-              <Link to="#feedback" aria-current={page === 'feedback' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Disputes and feedback', 'شکایات اور رائے')}</Link>
-              {user.role === 'admin' && <>
-                <Link to="#approvals" aria-current={page === 'approvals' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Inspector approvals', 'افسران کی منظوری')}</Link>
-                <Link to="#crops" aria-current={page === 'crops' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Grain listings', 'اناج کی فہرستیں')}</Link>
-                <Link to="#administration" aria-current={page === 'administration' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Administration', 'انتظامیہ')}</Link>
-                <Link to="#settings" aria-current={page === 'settings' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Settings and health', 'ترتیبات اور نظام کی حالت')}</Link>
-              </>}
-              <Link to="#profile" aria-current={page === 'profile' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>{t('Account and profile', 'اکاؤنٹ اور پروفائل')}</Link>
-            </nav>
-        {voiceButton && <div className="voice-help"><strong>{t('Need a little help?', 'مدد چاہیے؟')}</strong>{voiceButton}</div>}
+          {([['home', '▦', 'Dashboard', 'ڈیش بورڈ'], ...menu]).map(([id, icon, label, urdu]) =>
+            <Link key={id} to={'#' + id} aria-current={activePage === id ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
+              <span className="nav-icon" aria-hidden="true">{icon}</span>
+              <span>{t(label, urdu)}</span>
+              {id === 'notifications' && unread > 0 && <span className="nav-count">{unread}</span>}
+            </Link>)}
+        </nav>
+        {(canUseAssistant || voiceButton) && <div className="voice-help">
+          <strong>🎙 {canUseAssistant ? t('AI Voice Helper', 'اے آئی صوتی معاون') : t('Voice Help', 'صوتی مدد')}</strong>
+          <p>{t('Get guidance in Urdu and English.', 'اردو اور انگریزی میں رہنمائی حاصل کریں۔')}</p>
+          {canUseAssistant ? <button type="button" className="hero-action" onClick={() => { setAssistantOpen(true); setMenuOpen(false) }}>
+            {t('Open voice assistant', 'صوتی معاون کھولیں')}
+          </button> : voiceButton}
+        </div>}
         <Link className="sidebar-account" to="#profile" onClick={() => setMenuOpen(false)}>
           <span className="account-avatar" aria-hidden="true">{user.name.slice(0, 1)}</span>
           <span><strong>{user.name}</strong><small>{title}</small></span>
         </Link>
+        <button type="button" className="secondary sidebar-signout" onClick={() => void signOut()}>
+          <LogOut size={17} /> {t('Sign out', 'لاگ آؤٹ')}
+        </button>
       </aside>
     </>}
     <header className="topbar">
       <div className="topbar-title">
-        {user && <button type="button" id="menu-toggle" className="secondary menu-toggle" aria-label={t('Open menu', 'مینیو کھولیں')} aria-expanded={menuOpen} aria-controls="dashboard-menu" onClick={() => setMenuOpen(!menuOpen)}>☰</button>}
-        {user ? <div><h2>{title}</h2><p>{user.name}</p></div> : <Link className="workspace-brand" to="/">{brand}</Link>}
+        {user && <button type="button" id="menu-toggle" className="secondary menu-toggle" aria-label={t('Open menu', 'مینیو کھولیں')} aria-expanded={menuOpen} aria-controls="dashboard-menu" onClick={() => setMenuOpen(!menuOpen)}><Menu size={20} aria-hidden="true" /></button>}
+        {user ? <div><h2>{title}</h2><p className="workspace-subtitle">{t('Farmer · Buyer · Inspection Officer · Admin', 'کسان · خریدار · معائنہ افسر · منتظم')}</p><p className="workspace-mobile-name">{user.name}</p></div> : <Link className="workspace-brand" to="/">{brand}</Link>}
       </div>
       <div className="actions">
-        <button className="secondary" onClick={async () => {
-          const next = language === 'ur' ? 'en' : 'ur'
-          try {
-            if (user) {
-              await api('/auth/language', { language: next })
-              cache.setQueryData(['session'], { ...user, language: next })
-            }
-            setLanguage(next)
-          } catch (error) { setFeedback((error as Error).message) }
-        }}><Languages size={17} /> {t('اردو', 'English')}</button>
-        {user && (user.role === 'farmer' || user.role === 'buyer') && <Assistant key={user.id} farmer={user.role === 'farmer'} language={language} t={t} prepare={draft => { setPrepared(draft); navigate('#crops') }} />}
-        {user && <button className="secondary" onClick={async () => {
-          try {
-            await api('/auth/logout', {})
-            cache.setQueryData(['session'], null)
-            cache.removeQueries({ queryKey: ['notifications'] })
-            cache.removeQueries({ queryKey: ['applications'] })
-            cache.removeQueries({ queryKey: ['crops'] })
-            cache.removeQueries({ queryKey: ['offers'] })
-            cache.removeQueries({ queryKey: ['inspections'] })
-            cache.removeQueries({ queryKey: ['report'] })
-            cache.removeQueries({ queryKey: ['evidence'] })
-            cache.removeQueries({ queryKey: ['agreements'] })
-            cache.removeQueries({ queryKey: ['disputes'] })
-            cache.removeQueries({ queryKey: ['dispute-evidence'] })
-            cache.removeQueries({ queryKey: ['reviews'] })
-            cache.removeQueries({ queryKey: ['messages'] })
-            cache.removeQueries({ queryKey: ['profile'] })
-            cache.removeQueries({ queryKey: ['accounts'] })
-            cache.removeQueries({ queryKey: ['recovery'] })
-            cache.removeQueries({ queryKey: ['audit'] })
-            setPrepared(null)
-          } catch (error) { setFeedback((error as Error).message) }
-        }}><LogOut size={17} /> {t('Sign out', 'لاگ آؤٹ')}</button>}
+        {user && (user.role === 'farmer' || user.role === 'buyer') && <Assistant key={user.id} farmer={user.role === 'farmer'} language={language} t={t} visible={assistantOpen} setVisible={setAssistantOpen} prepare={draft => { setPrepared(draft); navigate('#crops') }} />}
+        {user && <>
+          <Link to="#profile" className="workspace-control">{user.name}</Link>
+          <Link to="#notifications" className="mobile-notifications" aria-label={t('Notifications', 'اطلاعات') + (unread ? ' (' + unread + ')' : '')}>
+            <Bell size={18} aria-hidden="true" />
+            {unread > 0 && <span aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
+          </Link>
+        </>}
+        {user ?
+          <select aria-label={t('Language', 'زبان')} value={language} onChange={event => void changeLanguage(event.target.value as Language)}>
+            <option value="en">English</option>
+            <option value="ur">اردو</option>
+          </select> :
+          <button className="secondary" onClick={() => void changeLanguage(language === 'ur' ? 'en' : 'ur')}>
+            <Languages size={17} /> {t('اردو', 'English')}
+          </button>}
+        {user && <button type="button" className="secondary workspace-signout" onClick={() => void signOut()}>
+          <LogOut size={17} /> {t('Sign out', 'لاگ آؤٹ')}
+        </button>}
       </div>
     </header>
+    {user && <div className="workspace-strip">
+      <span>{t('KissanKonnect marketplace', 'کسان کنیکٹ منڈی')}</span>
+      <Link to="#notifications">{t('Notifications', 'اطلاعات')}{unread > 0 ? ' (' + unread + ')' : ''}</Link>
+      <Link to="#profile">{t('My account', 'میرا اکاؤنٹ')}</Link>
+    </div>}
     <main className={user ? "workspace-page" : "auth-page"}>
       {!online && <p role="status" className="network-banner">{t('You are offline. Reconnect before submitting changes.', 'آپ آف لائن ہیں۔ تبدیلیاں جمع کرنے سے پہلے دوبارہ منسلک ہوں۔')}</p>}
       {session.isPending ? <p role="status">{t('Loading…', 'لوڈ ہو رہا ہے…')}</p> : user ?
         <Routes><Route path="/:role" element={location.pathname !== '/' + user.role ? <Navigate to={'/' + user.role} replace /> : <>
-          <div hidden={page !== 'home'}>
-            <section className={`banner banner-${user.role}`}>
-              {user.role === 'farmer' ? <img className="farmer-banner" src="/art/farmerbanner.webp" alt={title} /> : <>
-                <p className="hero-eyebrow">{title}</p>
-                <h1>{user.role === 'buyer' ? t('Discover trusted grain listings.', 'قابل اعتماد اناج تلاش کریں۔') :
-                  user.role === 'inspector' ? t('Inspect crops with confidence.', 'اعتماد کے ساتھ فصل کا معائنہ کریں۔') :
-                    t('Transparent inspection oversight.', 'معائنوں کی شفاف نگرانی۔')}</h1>
-              </>}
-              <div className="hero-actions">
-                <Link className="hero-action" to={'#' + primary}>{primaryLabel} →</Link>
-                {user.role === 'farmer' && voiceButton}
-              </div>
-            </section>
-            <div className="dashboard-shortcuts">
-              <Link to={'#' + primary}><span aria-hidden="true">🌾</span>{primaryLabel}</Link>
-              <Link to="#notifications"><span aria-hidden="true">🔔</span><strong>{notices.data?.filter(note => !note.read_at).length ?? '—'}</strong>{t('Unread notifications', 'نئی اطلاعات')}</Link>
-              {user.role === 'admin' ? <Link to="#crops"><span aria-hidden="true">🌾</span>{t('Grain listings', 'اناج کی فہرستیں')}</Link> : <Link to={user.role === 'inspector' ? '#feedback' : '#offers'}><span aria-hidden="true">💬</span>{user.role === 'inspector' ? t('Feedback', 'رائے') : t('Offers and messages', 'پیشکشیں اور پیغامات')}</Link>}
-              <Link to={user.role === 'admin' ? '#approvals' : '#profile'}><span aria-hidden="true">👤</span>{user.role === 'admin' ? t('Inspector approvals', 'افسران کی منظوری') : t('Account and profile', 'اکاؤنٹ اور پروفائل')}</Link>
-            </div>
-          </div>
+          {page === 'home' && <Dashboard role={user.role} t={t} overview={overview.data} failed={overview.isError}
+            voiceHelp={voiceButton} messages={recentMessages} />}
           {feedback && <p role="status">{translate(feedback)}</p>}
 
-          <section className="panel" id="notifications" hidden={page !== 'home' && page !== 'notifications'}>
+          <section className="panel" id="notifications" hidden={page !== 'notifications'}>
             <h2><Bell size={20} /> {t('Notifications', 'اطلاعات')}</h2>
             {!notices.data?.length && <p>{t('No notifications yet.', 'ابھی کوئی اطلاع نہیں۔')}</p>}
             {notices.data?.map(note => <article key={note.id}>
@@ -450,11 +472,11 @@ function App() {
               } catch (error) { setFeedback((error as Error).message) }
             }}>{t('Mark all as read', 'سب کو پڑھا ہوا نشان لگائیں')}</button>}
           </section>
-          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} prepared={prepared} /></div>}
+          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} prepared={prepared} view={activePage} onEdit={() => navigate('#crops')} /></div>}
           {(user.role === 'farmer' || user.role === 'buyer') && <div className="dashboard-view" hidden={page !== 'offers'}><Offers key={user.id} userId={user.id} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
           {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'agreements'}><Agreements key={user.id} userId={user.id} t={t} /></div>}
           <div className="dashboard-view" hidden={page !== 'feedback'}><Feedback key={user.id} userId={user.id} t={t} admin={user.role === 'admin'} /></div>
-          {user.role !== 'buyer' && <div className="dashboard-view" hidden={page !== 'inspections'}><Inspections key={user.id} userId={user.id} role={user.role} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
+          {user.role !== 'buyer' && <div className="dashboard-view" hidden={page !== 'inspections'}><Inspections key={user.id} userId={user.id} role={user.role} view={activePage} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
           {user.role === 'admin' && <section className="panel" id="approvals" hidden={page !== 'approvals'}>
             <h2>{t('Inspector applications', 'معائنہ افسر کی درخواستیں')}</h2>
             {!applications.data?.length && <p>{t('No pending applications.', 'کوئی زیر التوا درخواست نہیں۔')}</p>}
@@ -469,7 +491,7 @@ function App() {
                 <button value="rejected" className="secondary">{t('Reject', 'مسترد کریں')}</button></div>
             </form>)}
           </section>}
-          {user.role === 'admin' && <div className="dashboard-view" hidden={page !== 'administration'}><Administration userId={user.id} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
+          {user.role === 'admin' && <div className="dashboard-view" hidden={page !== 'administration'}><Administration userId={user.id} showAudit={activePage === 'audit'} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
           {user.role === 'admin' && <div className="dashboard-view" hidden={page !== 'settings'}><Settings t={t} /></div>}
           <div className="dashboard-view" hidden={page !== 'profile'}><ProfilePanel userId={user.id} t={t} /></div>
 
