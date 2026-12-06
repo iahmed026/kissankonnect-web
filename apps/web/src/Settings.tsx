@@ -12,7 +12,7 @@ export function useMarketplaceSettings(){
 }
 export function Settings({t}:{t:T}){
   const configuration=useMarketplaceSettings()
-  const health=useQuery({queryKey:['system-health'],queryFn:()=>fetchData<{database:string}>('/api/health'),
+  const health=useQuery({queryKey:['system-health'],queryFn:()=>fetchData<{database:string;gemini:string}>('/api/health'),
     refetchInterval:20000})
   const cache=useQueryClient()
   const [feedback,report]=useState('')
@@ -53,7 +53,10 @@ export function Settings({t}:{t:T}){
     {feedback&&<p role="status">{feedback}</p>}
     <h3>{t('System health','نظام کی حالت')}</h3>
     {health.isError&&<p>{t('Database unavailable','ڈیٹابیس دستیاب نہیں')}</p>}
-    {health.data && <p>{t('Database connected', 'ڈیٹابیس منسلک ہے')}</p>}
+    {health.data&&<><p>{t('Database connected','ڈیٹابیس منسلک ہے')}</p>
+      <p>{health.data.gemini==='credentials_present'?
+        t('Gemini credentials configured','جیمنی کی اسناد موجود ہیں'):
+        t('Gemini configuration required','جیمنی کی ترتیب درکار ہے')}</p></>}
   </section>
 }
 

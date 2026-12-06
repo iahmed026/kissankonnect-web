@@ -55,7 +55,7 @@ try {
     ...process.env, NODE_ENV: 'test', PORT: String(port), WEB_ORIGIN: origin,
     DATABASE_URL: 'postgresql://postgres@' + socket.getServerConn() + '/postgres',
     SESSION_SECRET: randomBytes(32).toString('hex'), DATA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
-    CNIC_LOOKUP_KEY: randomBytes(32).toString('hex'),
+    CNIC_LOOKUP_KEY: randomBytes(32).toString('hex'), GEMINI_API_KEY: 'fixture', GEMINI_MODEL: 'fixture',
     SUPABASE_URL: 'https://integration-storage.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
     KK_FAIL_PHOTO: (await sharp(png(40)).flatten({background:'#ffffff'}).jpeg({quality:82}).toBuffer()).toString('base64'),
   }
@@ -143,10 +143,11 @@ try {
   await call(base+'/draft',403,{cookie:buyerCookie})
   await call(base+'/draft',200,{cookie:farmerCookie,values:{...listing,description:'Updated test crop'}})
   await call(base+'/photos/2',409,{cookie:farmerCookie,image:png(20)})
-  await call(base+'/photos/1',503,{cookie:farmerCookie,image:png(40)})
+  assert.equal((await call(base+'/photos/1',200,{cookie:farmerCookie,image:png(40)})).data.passed,false)
   await call(base+'/photos/2',409,{cookie:farmerCookie,image:png(20)})
   for (const stage of [1,2,3]) {
-    assert.equal((await call(base+'/photos/'+stage,200,{cookie:farmerCookie,image:png(stage*20+1)})).data.passed,true)
+    assert.equal((await call(base+'/photos/'+stage,200,{cookie:farmerCookie,image:png(stage*20)})).data.passed,stage!==2)
+    if (stage===2) assert.equal((await call(base+'/photos/2',200,{cookie:farmerCookie,image:png(41)})).data.passed,true)
   }
   assert.equal((await call('/crops',200,{cookie:buyerCookie})).data.length,0)
   await publish()
@@ -157,7 +158,7 @@ try {
   await call(base+'/visibility',204,{cookie:farmerCookie,values:{action:'pause'}})
   assert.equal((await call('/crops',200,{cookie:buyerCookie})).data.length,0)
   await call(base+'/visibility',204,{cookie:farmerCookie,values:{action:'resume'}})
-  console.log('Draft, sequential photo gate, failure retry and buyer visibility passed (Storage mocked).')
+  console.log('Draft, sequential photo gate, failure retry and buyer visibility passed (Gemini and Storage mocked).')
 
   const {data:inspection}=await call('/inspections',201,{cookie:farmerCookie,
     values:{listingId:crop.id,latitude:31.51,longitude:74.31,feeAccepted:900}})

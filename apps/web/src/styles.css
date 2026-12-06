@@ -32,6 +32,7 @@ time { color: #426355; }
 .grain img { width: min(72px, 100%); height: 55px; object-fit: contain; }
 .stage-photo { max-width: min(100%, 340px); max-height: 250px; object-fit: contain; border-radius: 8px; }
 textarea { min-width: 0; min-height: 88px; border: 1px solid #aabeb0; border-radius: 8px; padding: 7px 11px; }
+.assistant { position: fixed; inset-block-start: 65px; inset-inline-end: max(12px, 5vw); z-index: 10; width: min(420px, calc(100% - 24px)); max-height: calc(100dvh - 82px); overflow: auto; box-shadow: 0 12px 52px #173e2d44; }
 details summary { cursor: pointer; font-weight: 650; padding-block: .5rem; }
 article > * { min-width: 0; overflow-wrap: anywhere; }
 .document-link { display: inline-block; text-decoration: underline; padding-block: .5rem; }
@@ -121,6 +122,7 @@ body { min-width: 0; font-size: 15px; }
 .auth-root .workspace-brand, .auth-root .workspace-brand strong span { color: white; }
 .auth-page { display: grid; place-items: center; width: 100%; max-width: 540px; padding: 24px; }
 .auth-page .auth-card { width: 100%; padding: clamp(16px, 5vw, 28px); box-shadow: 0 22px 70px #0c302b35; }
+.assistant { z-index: 18; }
 
 @media (max-width: 1180px) {
   .dashboard-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

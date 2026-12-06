@@ -6,7 +6,6 @@ globalThis.fetch = async (url, options) => {
   if (target.hostname === 'integration-storage.invalid') {
     const object = target.pathname.replace('/authenticated/', '/')
     if (options?.method === 'POST') {
-      if (Buffer.from(options.body).toString('base64') === process.env.KK_FAIL_PHOTO) return new Response(null, { status: 503 })
       stored.set(object, options.body)
       return new Response(null, { status: 201 })
     }
@@ -16,6 +15,14 @@ globalThis.fetch = async (url, options) => {
     }
     const bytes = stored.get(object)
     return bytes ? new Response(bytes) : new Response(null, { status: 404 })
+  }
+  if (target.hostname === 'generativelanguage.googleapis.com' && process.env.GEMINI_API_KEY === 'fixture') {
+    const request = JSON.parse(options.body)
+    const parts = request.contents[0].parts
+    const failed = parts.at(-1).inlineData?.data === process.env.KK_FAIL_PHOTO
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+      passed: !failed, confidence: 0.95, observations: 'Integration fixture', retake: failed ? 'Retake fixture' : '',
+    }) }] } }] })
   }
   return fetchRemote(url, options)
 }

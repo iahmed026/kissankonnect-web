@@ -11,6 +11,8 @@ import { Market } from './Market'
 import { Settings } from './Settings'
 import { compressPhoto } from './photo'
 import { Administration, PasswordHelp, ProfilePanel } from './Accounts'
+import { Assistant } from './Assistant'
+import type { Prepared } from './Assistant'
 import { Agreements } from './Agreements'
 import { Feedback } from './Feedback'
 import { Offers } from './Offers'
@@ -128,6 +130,7 @@ function App() {
     window.addEventListener('offline',update)
     return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}
   },[])
+  const [prepared, setPrepared] = useState<Prepared | null>(null)
   const [feedback, setFeedback] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null)
@@ -374,6 +377,7 @@ function App() {
             setLanguage(next)
           } catch (error) { setFeedback((error as Error).message) }
         }}><Languages size={17} /> {t('اردو', 'English')}</button>
+        {user && (user.role === 'farmer' || user.role === 'buyer') && <Assistant key={user.id} farmer={user.role === 'farmer'} language={language} t={t} prepare={draft => { setPrepared(draft); navigate('#crops') }} />}
         {user && <button className="secondary" onClick={async () => {
           try {
             await api('/auth/logout', {})
@@ -394,6 +398,7 @@ function App() {
             cache.removeQueries({ queryKey: ['accounts'] })
             cache.removeQueries({ queryKey: ['recovery'] })
             cache.removeQueries({ queryKey: ['audit'] })
+            setPrepared(null)
           } catch (error) { setFeedback((error as Error).message) }
         }}><LogOut size={17} /> {t('Sign out', 'لاگ آؤٹ')}</button>}
       </div>
@@ -439,7 +444,7 @@ function App() {
               } catch (error) { setFeedback((error as Error).message) }
             }}>{t('Mark all as read', 'سب کو پڑھا ہوا نشان لگائیں')}</button>}
           </section>
-          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} /></div>}
+          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} prepared={prepared} /></div>}
           {(user.role === 'farmer' || user.role === 'buyer') && <div className="dashboard-view" hidden={page !== 'offers'}><Offers key={user.id} userId={user.id} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
           {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'agreements'}><Agreements key={user.id} userId={user.id} t={t} /></div>}
           <div className="dashboard-view" hidden={page !== 'feedback'}><Feedback key={user.id} userId={user.id} t={t} admin={user.role === 'admin'} /></div>

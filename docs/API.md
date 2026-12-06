@@ -4,7 +4,7 @@ The browser uses same-origin cookies. Mutating requests must supply the configur
 
 | Method | Path | Scope and behavior |
 | --- | --- | --- |
-| GET | /api/health | Checks accounts schema connectivity |
+| GET | /api/health | Checks accounts schema connectivity and Gemini configuration presence |
 | POST | /api/auth/register | Public farmer, buyer and inspector registration. Inspector applications require a qualification photo |
 | POST | /api/auth/login | Identifies the account by CNIC and verifies the account password |
 | GET / POST | /api/auth/session, /api/auth/logout | Reads the current account or revokes current session |
@@ -39,6 +39,7 @@ The browser uses same-origin cookies. Mutating requests must supply the configur
 | GET / POST | /api/disputes/:id/evidence | Reporter and administrator read private photo evidence. Reporter uploads on an open case |
 | GET / POST | /api/reviews, /api/reviews/:kind/:id | Eligible one-time transaction reviews and feedback |
 | POST | /api/admin/reviews/:kind/:id | Administrator hides a review with a documented reason |
+| POST | /api/assistant | Farmer or buyer Gemini help with structured UI suggestions |
 
 Search `GET /api/crops` by `crop`, `search`, `district`, `minimumKg`, `maximumPriceKg`, `inspected=true`, `saved=true`, `sort`, and `offset`. JSON money and quantity inputs are decimal strings.
 

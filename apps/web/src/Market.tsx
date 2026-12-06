@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Prepared } from './Assistant'
 import { compressPhoto } from './photo'
 import { useMarketplaceSettings } from './Settings'
 import { MakeOffer } from './Offers'
@@ -27,13 +28,22 @@ const stages = [
   ['Photograph the lot, open sack or container.', 'ذخیرے، کھلی بوری یا برتن کی تصویر لیں۔'],
 ]
 
-export function Market({ farmer, admin = false, userId, t }: { farmer: boolean; admin?: boolean; userId: string; t: (en: string, ur: string) => string }) {
+export function Market({ farmer, admin = false, userId, t, prepared }: { farmer: boolean; admin?: boolean; userId: string; t: (en: string, ur: string) => string; prepared: Prepared | null }) {
   const [crop, choose] = useState('wheat')
   const [editing,setEditing] = useState('')
   const [estimated,setEstimated] = useState('')
   const draftKey='kk-crop-form:'+userId
   const settings = useMarketplaceSettings()
   const draftForm = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (!prepared || !draftForm.current) return
+    if (prepared.crop) choose(prepared.crop)
+    const form = draftForm.current
+    for (const [name, value] of Object.entries({ quantity: prepared.quantity, unitPrice: prepared.price, unit: prepared.unit })) {
+      const control = form.elements.namedItem(name)
+      if (value && (control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) control.value = value
+    }
+  }, [prepared])
   function recover(form:HTMLFormElement,data:Record<string,unknown>){
     if(typeof data.crop==='string'&&grains.some(([value])=>value===data.crop))choose(data.crop)
     for(const [name,value] of Object.entries(data)){
@@ -99,8 +109,8 @@ export function Market({ farmer, admin = false, userId, t }: { farmer: boolean; 
       if (!response.ok) {
         const error = await response.json().catch(() => ({}))
         report(error.error?.endsWith('_configuration_required') ?
-          t('Photo storage configuration is required. Your draft is saved.',
-            'تصاویر محفوظ کرنے کی ترتیب درکار ہے۔ آپ کا مسودہ محفوظ ہے۔') :
+          t('Gemini or storage configuration is required. Your draft is saved.',
+            'جیمنی یا اسٹوریج کی ترتیب درکار ہے۔ آپ کا مسودہ محفوظ ہے۔') :
           t('Request failed. Refresh the listing and try again.', 'درخواست ناکام رہی۔ فہرست تازہ کر کے دوبارہ کوشش کریں۔'))
         return
       }
@@ -115,7 +125,7 @@ export function Market({ farmer, admin = false, userId, t }: { farmer: boolean; 
           try{sessionStorage.removeItem(draftKey)}catch{/* Storage may be unavailable. */}
         }
         if (typeof data.passed === 'boolean') {
-          report(t('Photo saved.', 'تصویر محفوظ ہوگئی۔'))
+          report(data.passed ? data.observations : [data.observations, data.retake].filter(Boolean).join(' '))
           if (data.passed && photoUrl) { URL.revokeObjectURL(photoUrl); preview('') }
         }
       }
@@ -181,8 +191,8 @@ export function Market({ farmer, admin = false, userId, t }: { farmer: boolean; 
     {notice && <p role="status">{notice}</p>}
     {listing?.status === 'draft' && <section className="panel">
       <h2>{t('Crop photo check', 'فصل کی تصاویر کی جانچ')} · KK-{listing.reference}</h2>
-      <p>{t('Upload three distinct photos of your crop. An inspection officer can assess grain quality in person.',
-        'اپنی فصل کی تین الگ تصاویر اپ لوڈ کریں۔ افسر موقع پر اناج کا معیار جانچ سکتا ہے۔')}</p>
+      <p>{t('AI visual screening checks visible grain quality. An officer can measure grain quality in person.',
+        'تصویری جانچ اناج کی ظاہری حالت دیکھتی ہے۔ افسر موقع پر اناج کے معیار کی پیمائش کر سکتا ہے۔')}</p>
       {stage <= 3 ? <form key={listing.id + ':' + stage} onSubmit={async event => {
         event.preventDefault()
         const file = new FormData(event.currentTarget).get('image')
@@ -211,7 +221,7 @@ export function Market({ farmer, admin = false, userId, t }: { farmer: boolean; 
             preview(file ? URL.createObjectURL(file) : '')
           }} /></label>
         {photoUrl && <img className="stage-photo" src={photoUrl} alt={t('Photo preview', 'تصویر کا پیش منظر')} />}
-        <button disabled={busy}>{t('Upload photo', 'تصویر اپ لوڈ کریں')}</button>
+        <button disabled={busy}>{t('Check photo', 'تصویر چیک کریں')}</button>
       </form> : <button disabled={busy} onClick={() => {
         if (window.confirm(t('Publish this crop in the marketplace?', 'کیا فصل بازار میں شائع کریں؟'))) {
           void submit('/' + listing.id + '/publish', '{}', 'application/json')
@@ -266,7 +276,7 @@ export function Market({ farmer, admin = false, userId, t }: { farmer: boolean; 
               {item.has_seller_photo && <img className="profile-photo" src={'/api/crops/'+item.id+'/seller-photo'} loading="lazy" alt={t('Farmer photograph','کسان کی تصویر')}/>}
               <p>{item.farmer_name}{item.rating_count>0 && <> · {item.average_rating}/5 ({item.rating_count})</>}</p>
             </div>}
-            <p>{item.passed===3 ? t('Three crop photos','فصل کی تین تصاویر') : t('Crop photos incomplete','فصل کی تصاویر نامکمل')}</p>
+            <p>{item.passed===3 ? t('AI visual screening passed','اے آئی تصویری جانچ مکمل') : t('Photo screening incomplete','تصویری جانچ نامکمل')}</p>
             <p>{item.inspected ? t('Officer inspection complete','افسر کا معائنہ مکمل') : t('No completed officer inspection','افسر کا مکمل معائنہ موجود نہیں')}</p>
             <p>{item.partial_allowed ? t('Partial purchase allowed','جزوی خریداری کی اجازت') : t('Full lot only','صرف پوری فصل')}</p>
             <div className="grain-grid evidence-grid">{item.photos.map(photo=><img key={photo} loading="lazy" src={'/api/crops/photos/'+photo}
