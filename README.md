@@ -40,7 +40,7 @@ npm.cmd exec playwright install chromium
 npm.cmd run test:e2e
 ```
 
-The integration suite starts an isolated PGlite database with actual migrations and Express routes. Supabase Storage and Gemini fixture responses are restricted to the test process. Set `$env:KK_TEST_PDF='1'` after installing Chromium to include PDF generation and authorization. For the workspace-local Chromium installation, set `$env:PLAYWRIGHT_BROWSERS_PATH=(Join-Path (Get-Location) '.tools/playwright')`.
+The integration suite starts an isolated PGlite database with actual migrations and Express routes. Supabase Storage fixture responses are restricted to the test process. Set `$env:KK_TEST_PDF='1'` after installing Chromium to include PDF generation and authorization. For the workspace-local Chromium installation, set `$env:PLAYWRIGHT_BROWSERS_PATH=(Join-Path (Get-Location) '.tools/playwright')`.
 
 See [implementation status](IMPLEMENTATION_STATUS.md) for resulting checks and [the feature matrix](FEATURE_MATRIX.md) for coverage.
 

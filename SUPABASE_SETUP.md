@@ -10,7 +10,7 @@
    ```
 
 5. Review and apply the SQL files from `supabase/migrations` in filename order to the development project, for example in the SQL Editor. The migrations create the private `kissan-private` image bucket and `kissan-documents` PDF bucket. Confirm both are private and have no broad object policies before uploading files.
-6. Configure `GEMINI_API_KEY` and `GEMINI_MODEL` locally to enable the multimodal checks. Use a model that supports images and structured generation. With no valid credentials, listings remain as drafts. [Gemini image understanding](https://ai.google.dev/gemini-api/docs/image-understanding)
+6. Crop listings require three distinct JPEG or PNG uploads.
 7. Install the Chromium runtime with `npm.cmd exec playwright install chromium` to enable server-side PDFs. From the project folder, provision your first administrator. Enter a password with at least nine characters through the masked prompt and clear the process environment after provisioning.
 
    ```powershell

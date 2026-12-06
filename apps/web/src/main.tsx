@@ -1,3 +1,4 @@
+import { pakistanLocations } from './pakistanLocations'
 import { maximumPasswordLength, minimumPasswordLength } from '../../../packages/shared/accounts.js'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -10,8 +11,6 @@ import { Market } from './Market'
 import { Settings } from './Settings'
 import { compressPhoto } from './photo'
 import { Administration, PasswordHelp, ProfilePanel } from './Accounts'
-import { Assistant } from './Assistant'
-import type { Prepared } from './Assistant'
 import { Agreements } from './Agreements'
 import { Feedback } from './Feedback'
 import { Offers } from './Offers'
@@ -129,13 +128,12 @@ function App() {
     window.addEventListener('offline',update)
     return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}
   },[])
-  const [prepared, setPrepared] = useState<Prepared | null>(null)
   const [feedback, setFeedback] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null)
   const [qualificationPhoto, setQualificationPhoto] = useState<File | null>(null)
   const [registeringRole, setRegisteringRole] = useState('farmer')
-  const { register, handleSubmit, reset, formState: { isSubmitting } } = useForm<Record<string, string>>()
+  const { register, handleSubmit, reset, setValue, watch, formState: { isSubmitting } } = useForm<Record<string, string>>()
   const t = (english: string, urdu: string) => language === 'ur' ? urdu : english
   const translate = (code: string) => t(...(messages[code] || ['Request failed. Try again.', 'درخواست ناکام رہی۔ دوبارہ کوشش کریں۔'] as const))
 
@@ -164,11 +162,16 @@ function App() {
   const applications = useQuery({ queryKey: ['applications', user?.id], queryFn: () => api<Application[]>('/admin/applications'),
     enabled: user?.role === 'admin' })
 
+  const province = watch('province')
+  const district = watch('district')
+  const cityChoice = watch('cityChoice')
+  const districts = pakistanLocations[province] ?? {}
+  const localityOptions = districts[district]
+  const otherLocality = '__other__'
+
   function authForm(signup: boolean) {
     const fields: [string, string, string][] = [
       ['name', 'Full name', 'پورا نام'], ['phone', 'Mobile number', 'موبائل نمبر'],
-      ['province', 'Province', 'صوبہ'], ['district', 'District', 'ضلع'], ['tehsil', 'Tehsil', 'تحصیل'],
-      ['local', 'Village or city', 'گاؤں یا شہر'], ['address', 'Complete address', 'مکمل پتہ'],
     ]
     return <section className="auth-card">
       <h1>{signup ? t('Create an account', 'اکاؤنٹ بنائیں') : t('Sign in', 'لاگ ان کریں')}</h1>
@@ -179,7 +182,7 @@ function App() {
             const [profile, qualification] = await Promise.all([encodePhoto(profilePhoto), encodePhoto(registeringRole === 'inspector' ? qualificationPhoto : null)])
             const result = await api<{ status: string }>('/auth/register', {
               profilePhoto:profile,qualificationPhoto:qualification,
-              ...values, role: registeringRole, language, terms: Boolean(values.terms),
+              ...values, local: values.cityChoice === otherLocality ? values.local : values.cityChoice, role: registeringRole, language, terms: Boolean(values.terms),
               details: registeringRole === 'inspector' ? {
                 qualifications: values.qualifications, experience: values.experience,
                 serviceDistrict: values.serviceDistrict, radius: Number(values.radius),
@@ -205,8 +208,51 @@ function App() {
           </select>
         </label>}
         {signup && fields.map(([key, en, ur]) => <label key={key}>{t(en, ur)}<input required {...register(key)} /></label>)}
+        {signup && <>
+          <label>{t('Province', 'صوبہ')}
+            <select required {...register('province', { onChange: () => {
+              setValue('district', '')
+              setValue('tehsil', '')
+              setValue('cityChoice', '')
+              setValue('local', '')
+              setValue('serviceDistrict', '')
+            } })}>
+              <option value="">{t('Select province', 'صوبہ منتخب کریں')}</option>
+              {Object.keys(pakistanLocations).map(name => <option key={name} value={name}>
+                {name === 'Khyber Pakhtunkhwa' ? t('Khyber Pakhtunkhwa (KPK)', 'خیبر پختونخوا') :
+                  name === 'Punjab' ? t(name, 'پنجاب') : name === 'Sindh' ? t(name, 'سندھ') : t(name, 'بلوچستان')}
+              </option>)}
+            </select>
+          </label>
+          <label>{t('District', 'ضلع')}
+            <select required disabled={!province} {...register('district', { onChange: () => {
+              setValue('tehsil', '')
+              setValue('cityChoice', '')
+              setValue('local', '')
+            } })}>
+              <option value="">{t('Select district', 'ضلع منتخب کریں')}</option>
+              {Object.keys(districts).map(name => <option key={name}>{name}</option>)}
+            </select>
+          </label>
+          <label>{t('Tehsil', 'تحصیل')}
+            {localityOptions && !localityOptions.tehsils.length ? <input required {...register('tehsil')} /> :
+              <select required disabled={!localityOptions} {...register('tehsil')}>
+                <option value="">{t('Select tehsil', 'تحصیل منتخب کریں')}</option>
+                {localityOptions?.tehsils.map(name => <option key={name}>{name}</option>)}
+              </select>}
+          </label>
+          <label>{t('City or town', 'شہر یا قصبہ')}
+            <select required disabled={!localityOptions} {...register('cityChoice')}>
+              <option value="">{t('Select city or town', 'شہر یا قصبہ منتخب کریں')}</option>
+              {localityOptions?.cities.map(name => <option key={name}>{name}</option>)}
+              <option value={otherLocality}>{t('Other city, town or village', 'دوسرا شہر، قصبہ یا گاؤں')}</option>
+            </select>
+          </label>
+          {cityChoice === otherLocality && <label>{t('Locality name', 'علاقے کا نام')}<input required {...register('local')} /></label>}
+          <label>{t('Complete address', 'مکمل پتہ')}<input required {...register('address')} /></label>
+        </>}
         <label>{t('CNIC number', 'شناختی کارڈ نمبر')}<input required dir="ltr" inputMode="numeric" placeholder="00000-0000000-0" {...register('cnic')} /></label>
-        <label>{t('Eight-digit password', 'آٹھ ہندسوں کا پاس ورڈ')}
+        <label>{signup ? t('Password (at least 9 characters)', 'پاس ورڈ (کم از کم ۹ حروف)') : t('Password', 'پاس ورڈ')}
           <span className="password">
             <input required dir="ltr" type={showPassword ? 'text' : 'password'}
               minLength={signup ? minimumPasswordLength : undefined} maxLength={maximumPasswordLength} autoComplete={signup ? 'new-password' : 'current-password'} {...register('password')} />
@@ -221,8 +267,14 @@ function App() {
         </label>}
         {signup && registeringRole === 'inspector' && ([
           ['qualifications', 'Qualifications', 'تعلیمی قابلیت'], ['experience', 'Inspection experience', 'معائنہ کا تجربہ'],
-          ['serviceDistrict', 'Service district', 'خدمت کا ضلع'], ['radius', 'Service radius (km)', 'خدمت کا دائرہ (کلومیٹر)'],
+          ['radius', 'Service radius (km)', 'خدمت کا دائرہ (کلومیٹر)'],
         ].map(([key, en, ur]) => <label key={key}>{t(en, ur)}<input required type={key === 'radius' ? 'number' : 'text'} {...register(key)} /></label>))}
+        {signup && registeringRole === 'inspector' && <label>{t('Service district', 'خدمت کا ضلع')}
+          <select required disabled={!province} {...register('serviceDistrict')}>
+            <option value="">{t('Select service district', 'خدمت کا ضلع منتخب کریں')}</option>
+            {Object.keys(districts).map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>}
         {signup && <label>{t('Profile photograph', 'پروفائل کی تصویر')}
           <input type="file" accept="image/jpeg,image/png" onChange={event=>setProfilePhoto(event.target.files?.[0]??null)}/>
         </label>}
@@ -322,7 +374,6 @@ function App() {
             setLanguage(next)
           } catch (error) { setFeedback((error as Error).message) }
         }}><Languages size={17} /> {t('اردو', 'English')}</button>
-        {user && (user.role === 'farmer' || user.role === 'buyer') && <Assistant key={user.id} farmer={user.role === 'farmer'} language={language} t={t} prepare={draft => { setPrepared(draft); navigate('#crops') }} />}
         {user && <button className="secondary" onClick={async () => {
           try {
             await api('/auth/logout', {})
@@ -343,7 +394,6 @@ function App() {
             cache.removeQueries({ queryKey: ['accounts'] })
             cache.removeQueries({ queryKey: ['recovery'] })
             cache.removeQueries({ queryKey: ['audit'] })
-            setPrepared(null)
           } catch (error) { setFeedback((error as Error).message) }
         }}><LogOut size={17} /> {t('Sign out', 'لاگ آؤٹ')}</button>}
       </div>
@@ -389,7 +439,7 @@ function App() {
               } catch (error) { setFeedback((error as Error).message) }
             }}>{t('Mark all as read', 'سب کو پڑھا ہوا نشان لگائیں')}</button>}
           </section>
-          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} prepared={prepared} /></div>}
+          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} /></div>}
           {(user.role === 'farmer' || user.role === 'buyer') && <div className="dashboard-view" hidden={page !== 'offers'}><Offers key={user.id} userId={user.id} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
           {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'agreements'}><Agreements key={user.id} userId={user.id} t={t} /></div>}
           <div className="dashboard-view" hidden={page !== 'feedback'}><Feedback key={user.id} userId={user.id} t={t} admin={user.role === 'admin'} /></div>

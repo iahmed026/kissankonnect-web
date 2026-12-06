@@ -45,8 +45,7 @@ app.use(express.json({ limit: '96kb' }))
 
 app.get('/api/health', async (_req, res) => {
   await database().query('select 1 from kissan.users limit 1')
-  res.json({ database: 'connected', gemini: process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL
-    ? 'credentials_present' : 'configuration_required' })
+  res.json({ database: 'connected' })
 })
 
 app.post('/api/auth/register', async (req, res) => {
