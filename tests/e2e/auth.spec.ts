@@ -5,12 +5,31 @@ test('English and Urdu login render in a narrow browser', async ({ page }) => {
     status: 401, json: { error: 'session_required' },
   }))
   await page.setViewportSize({ width: 360, height: 800 })
-  await page.goto('/')
+  await page.goto('/login')
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
   await page.getByRole('button', { name: 'اردو' }).click()
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.getByRole('heading', { name: 'خوش آمدید' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+})
+
+test('landing page uses the supplied artwork for each viewport and links to account access', async ({ page }) => {
+  await page.route('**/api/auth/session', route => route.fulfill({
+    status: 401, json: { error: 'session_required' },
+  }))
+  for (const [width, height, artwork] of [[390, 844, 'phone'], [820, 1180, 'tablet'], [1440, 900, 'desktop']] as const) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'Pakistan’s grain marketplace' })).toBeVisible()
+    await expect.poll(() => page.getByRole('img', { name: 'KissanKonnect' }).evaluate((img: HTMLImageElement, size) =>
+      img.complete && img.naturalWidth > 0 && img.currentSrc.endsWith('landing-' + size + '.webp'), artwork)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await page.getByRole('link', { name: 'Create an account' }).click()
+  await expect(page).toHaveURL(/\/register$/)
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/login$/)
 })
 
 

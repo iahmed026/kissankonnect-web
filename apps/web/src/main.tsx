@@ -10,6 +10,7 @@ import { useForm } from 'react-hook-form'
 import { Bell, Eye, EyeOff, Languages, LogOut, Menu, X } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { Market } from './Market'
+import { Landing } from './Landing'
 import { Settings } from './Settings'
 import { compressPhoto } from './photo'
 import { Administration, PasswordHelp, ProfilePanel } from './Accounts'
@@ -380,6 +381,10 @@ function App() {
     window.speechSynthesis.cancel()
     window.speechSynthesis.speak(utterance)
   }}>{t('Voice Help', 'صوتی مدد')}</button>
+
+  if (!user && !session.isPending && location.pathname === '/') {
+    return <Landing t={t} toggleLanguage={() => void changeLanguage(language === 'ur' ? 'en' : 'ur')} />
+  }
 
   return <div className={user ? 'workspace-shell' + (menuOpen ? ' mobile-open' : '') : 'auth-root'}>
     {user && <>
