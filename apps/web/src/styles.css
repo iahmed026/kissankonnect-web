@@ -166,50 +166,43 @@ body { min-width: 0; font-size: 15px; }
 .auth-page { width: 100%; max-width: 1320px; padding: clamp(14px, 3vw, 32px); }
 .auth-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
-  gap: clamp(14px, 2.5vw, 28px);
-  align-items: center;
-}
-.auth-photo {
-  isolation: isolate;
-  position: relative;
-  min-height: 540px;
-  align-self: stretch;
-  display: flex;
-  align-items: end;
+  grid-template-columns: minmax(190px, 29%) minmax(0, 1fr);
+  max-width: 1080px;
+  margin-inline: auto;
   overflow: hidden;
-  border-radius: 16px;
-  background: #47583b;
+  border: 1px solid var(--auth-line);
+  border-radius: 18px;
+  background: var(--auth-paper);
 }
-.auth-photo img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 50% 54%;
-  z-index: -2;
+.auth-market-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 26px 12px;
+  color: #f7f1d9;
+  background: linear-gradient(#123b2d 50%, #123b2dba), url('/art/auth-wheat.jpg') center / cover;
+  font: 400 clamp(24px, 3vw, 36px)/1.12 "Instrument Serif", Georgia, serif;
 }
-.auth-photo::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(0deg, #11281ff5, #16332692 27%, transparent 65%);
-  z-index: -1;
+.auth-market-rail svg { color: #edbc52; }
+.auth-market-form { min-width: 0; }
+.auth-grain-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  height: clamp(65px, 10vw, 142px);
+  background: var(--auth-paper);
 }
-.auth-photo-caption { color: #fffbeb; padding: clamp(18px, 4vw, 38px); }
-.auth-photo-caption p, .auth-page .auth-card h1 {
-  font: 400 clamp(30px, 4vw, 55px)/1.08 "Instrument Serif", Georgia, serif;
-}
-:root[lang=ur] .auth-photo-caption p, :root[lang=ur] .auth-page .auth-card h1 {
-  font: 600 clamp(23px, 3vw, 36px)/1.9 "Noto Nastaliq Urdu", system-ui, sans-serif;
-}
-.auth-photo-caption span { display: block; margin-block-start: 4px; }
+.auth-grain-strip img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.auth-page .auth-card h1 { font: 400 clamp(32px, 4vw, 53px)/1.08 "Instrument Serif", Georgia, serif; }
+:root[lang=ur] .auth-page .auth-card h1 { font: 600 clamp(23px, 3vw, 36px)/1.9 "Noto Nastaliq Urdu", system-ui, sans-serif; }
+.auth-page .auth-card h1::after { content: ""; display: block; width: 45px; height: 3px; margin-top: 9px; background: #bd8516; }
 .auth-page .auth-card {
   width: 100%;
   background: var(--auth-paper);
-  border-color: var(--auth-line);
-  border-radius: 16px;
+  border: 0;
+  border-radius: 0;
   padding: clamp(16px, 3vw, 34px);
 }
 .auth-switch {
@@ -237,7 +230,24 @@ body { min-width: 0; font-size: 15px; }
   font-weight: 700;
 }
 .auth-intro { margin-block-start: 8px; color: var(--auth-muted); }
-.auth-form-register { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.auth-step-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; border: 0; padding: 0; }
+.auth-form-register .auth-step-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.auth-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 17px 0; padding: 0; list-style: none; }
+.auth-steps li { display: grid; justify-items: center; gap: 5px; position: relative; color: var(--auth-muted); font-size: 13px; text-align: center; }
+.auth-steps li:not(:first-child)::before { content: ""; position: absolute; inset-inline-end: calc(50% + 15px); top: 14px; width: calc(100% - 24px); border-top: 1px solid var(--auth-line); }
+.auth-steps li span { display: grid; place-items: center; background: var(--auth-paper); width: 28px; height: 28px; border: 1px solid var(--auth-line); border-radius: 50%; }
+.auth-steps [aria-current="step"] { color: var(--auth-green); font-weight: 700; }
+.auth-steps [aria-current="step"] span { background: var(--auth-green); color: white; border-color: var(--auth-green); }
+.auth-steps [data-complete="true"] span { background: #e6efdd; color: var(--auth-green); }
+.auth-roles { min-width: 0; border: 0; padding: 0; }
+.auth-roles legend { margin-bottom: 6px; font-weight: 700; }
+.auth-role-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.auth-role-options label { position: relative; display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 70px; border: 1px solid var(--auth-line); border-radius: 9px; padding: 6px; text-align: center; font-size: 13px; cursor: pointer; }
+.auth-role-options label:has(input:checked) { background: #fff5db; border-color: #ad7b1c; color: #194b33; }
+.auth-role-options label:has(input:focus-visible) { outline: 2px solid #ad7b1c; outline-offset: 2px; }
+.auth-role-options input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; }
+.auth-step-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.auth-step-actions .auth-submit { flex: 1; }
 .auth-form .auth-full { grid-column: 1 / -1; }
 .auth-card input, .auth-card select { max-width: 100%; border-color: var(--auth-line); }
 .auth-card .auth-submit { background: var(--auth-green); }
@@ -245,12 +255,13 @@ body { min-width: 0; font-size: 15px; }
 
 @media (max-width: 700px) {
   .auth-layout { grid-template-columns: minmax(0, 1fr); }
-  .auth-photo { min-height: 174px; }
-  .auth-photo img { object-position: center 52%; }
+  .auth-market-rail { display: none; }
+  .auth-grain-strip { height: 64px; }
   .auth-card input, .auth-card select { font-size: 16px; }
 }
 @media (max-width: 430px) {
-  .auth-form-register { grid-template-columns: minmax(0, 1fr); }
+  .auth-form-register .auth-step-fields { grid-template-columns: minmax(0, 1fr); }
+  .auth-role-options label { font-size: 12px; }
 }
 
 @media (max-width: 900px) {

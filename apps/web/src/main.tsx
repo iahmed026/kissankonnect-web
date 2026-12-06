@@ -7,7 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { Bell, Eye, EyeOff, Languages, LogOut, Menu, X } from 'lucide-react'
+import { Bell, Eye, EyeOff, Languages, LogOut, Menu, X, Wheat, Store, ClipboardCheck } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { Market } from './Market'
 import { Landing } from './Landing'
@@ -138,6 +138,7 @@ function App() {
   const [showPassword, setShowPassword] = useState(false)
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null)
   const [qualificationPhoto, setQualificationPhoto] = useState<File | null>(null)
+  const [registrationStep, setRegistrationStep] = useState(0)
   const [registeringRole, setRegisteringRole] = useState('farmer')
   const { register, handleSubmit, reset, setValue, watch, formState: { isSubmitting } } = useForm<Record<string, string>>()
   const t = (english: string, urdu: string) => language === 'ur' ? urdu : english
@@ -179,9 +180,23 @@ function App() {
     const fields: [string, string, string][] = [
       ['name', 'Full name', 'پورا نام'], ['phone', 'Mobile number', 'موبائل نمبر'],
     ]
+    const steps = [t('Account', 'اکاؤنٹ'), t('Location', 'مقام'), t('Security', 'سیکیورٹی')]
+    function moveToStep(step: number) {
+      setRegistrationStep(step)
+      setFeedback('')
+      window.requestAnimationFrame(() => document.getElementById('registration-step')?.focus())
+    }
+    function switchForm() {
+      setFeedback('')
+      setRegistrationStep(0)
+      setShowPassword(false)
+      setProfilePhoto(null)
+      setQualificationPhoto(null)
+      reset()
+    }
     return <section className="auth-card">
       <nav className="auth-switch" aria-label={t('Account access', 'اکاؤنٹ تک رسائی')}>
-        <Link to="/login" aria-current={signup ? undefined : 'page'} onClick={() => { setFeedback(''); reset() }}>
+        <Link to="/login" aria-current={signup ? undefined : 'page'} onClick={switchForm}>
           {t('Sign in', 'لاگ ان کریں')}
         </Link>
         <Link to="/register" aria-current={signup ? 'page' : undefined} onClick={() => { setFeedback(''); reset() }}>
@@ -189,8 +204,20 @@ function App() {
         </Link>
       </nav>
       <h1>{signup ? t('Create your account', 'اکاؤنٹ بنائیں') : t('Welcome back', 'خوش آمدید')}</h1>
+      {signup && <ol className="auth-steps" aria-label={t('Registration progress', 'رجسٹریشن کی پیش رفت')}>
+        {steps.map((label, index) => <li key={label} aria-current={index === registrationStep ? 'step' : undefined}
+          data-complete={index < registrationStep}>
+          <span aria-hidden="true">{index < registrationStep ? '✓' : index + 1}</span>{label}
+        </li>)}
+      </ol>}
       {!signup && <p className="auth-intro">{t('Sign in with your CNIC and password.', 'اپنے شناختی کارڈ نمبر اور پاس ورڈ سے لاگ ان کریں۔')}</p>}
-      <form className={signup ? "auth-form auth-form-register" : "auth-form"} onSubmit={handleSubmit(async values => {
+      <form className={signup ? "auth-form auth-form-register" : "auth-form"} onSubmit={event => {
+        if (signup && registrationStep < steps.length - 1) {
+          event.preventDefault()
+          moveToStep(registrationStep + 1)
+          return
+        }
+        void handleSubmit(async values => {
         setFeedback('')
         try {
           if (signup) {
@@ -204,6 +231,7 @@ function App() {
               } : undefined,
             })
             reset()
+            setRegistrationStep(0)
             setProfilePhoto(null)
             setQualificationPhoto(null)
             setFeedback(result.status === 'pending' ? 'inspector_pending' : 'registration_done')
@@ -214,16 +242,39 @@ function App() {
             await cache.invalidateQueries({ queryKey: ['session'] })
           }
         } catch (error) { setFeedback((error as Error).message) }
-      })}>
-        {signup && <label className="auth-full">{t('Account type', 'اکاؤنٹ کی قسم')}
-          <select value={registeringRole} onChange={event => setRegisteringRole(event.target.value)}>
-            <option value="farmer">{t('Farmer', 'کسان')}</option>
-            <option value="buyer">{t('Buyer', 'خریدار')}</option>
-            <option value="inspector">{t('Inspection officer', 'معائنہ افسر')}</option>
-          </select>
-        </label>}
+        })(event)
+      }}>
+        {signup && <fieldset className="auth-step-fields" hidden={signup && registrationStep !== 0} disabled={signup && registrationStep !== 0}>
+          <legend id={signup && registrationStep === 0 ? 'registration-step' : undefined} tabIndex={-1} className="sr-only">{steps[0]}</legend>
+          {signup && <fieldset className="auth-full auth-roles">
+            <legend>{t('Account type', 'اکاؤنٹ کی قسم')}</legend>
+            <div className="auth-role-options">
+              {([
+                ['farmer', 'Farmer', 'کسان', Wheat],
+                ['buyer', 'Buyer', 'خریدار', Store],
+                ['inspector', 'Inspection officer', 'معائنہ افسر', ClipboardCheck],
+              ] as const).map(([role, label, urdu, Icon]) => <label key={role}>
+                <input type="radio" name="account-role" value={role} checked={registeringRole === role}
+                  onChange={() => setRegisteringRole(role)} />
+                <Icon size={21} aria-hidden="true" />
+                <span>{t(label, urdu)}</span>
+              </label>)}
+            </div>
+          </fieldset>}
         {signup && fields.map(([key, en, ur]) => <label key={key}>{t(en, ur)}<input required {...register(key)} /></label>)}
-        {signup && <>
+        {signup && registeringRole === 'inspector' && ([
+          ['qualifications', 'Qualifications', 'تعلیمی قابلیت'], ['experience', 'Inspection experience', 'معائنہ کا تجربہ'],
+          ['radius', 'Service radius (km)', 'خدمت کا دائرہ (کلومیٹر)'],
+        ].map(([key, en, ur]) => <label key={key}>{t(en, ur)}<input required type={key === 'radius' ? 'number' : 'text'} {...register(key)} /></label>))}
+        {signup && <label className="auth-full">{t('Profile photograph', 'پروفائل کی تصویر')}
+          <input type="file" accept="image/jpeg,image/png" onChange={event=>setProfilePhoto(event.target.files?.[0]??null)}/>
+        </label>}
+        {signup && registeringRole === 'inspector' && <label className="auth-full">{t('Photograph of qualification document', 'تعلیمی سند کی تصویر')}
+          <input type="file" required accept="image/jpeg,image/png" onChange={event=>setQualificationPhoto(event.target.files?.[0]??null)}/>
+        </label>}
+        </fieldset>}
+        {signup && <fieldset className="auth-step-fields" hidden={signup && registrationStep !== 1} disabled={signup && registrationStep !== 1}>
+          <legend id={signup && registrationStep === 1 ? 'registration-step' : undefined} tabIndex={-1} className="sr-only">{steps[1]}</legend>
           <label>{t('Province', 'صوبہ')}
             <select required {...register('province', { onChange: () => {
               setValue('district', '')
@@ -265,7 +316,15 @@ function App() {
           </label>
           {cityChoice === otherLocality && <label className="auth-full">{t('Locality name', 'علاقے کا نام')}<input required {...register('local')} /></label>}
           <label className="auth-full">{t('Complete address', 'مکمل پتہ')}<input required {...register('address')} /></label>
-        </>}
+        {signup && registeringRole === 'inspector' && <label>{t('Service district', 'خدمت کا ضلع')}
+          <select required disabled={!province} {...register('serviceDistrict')}>
+            <option value="">{t('Select service district', 'خدمت کا ضلع منتخب کریں')}</option>
+            {Object.keys(districts).map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>}
+        </fieldset>}
+        <fieldset className="auth-step-fields" hidden={signup && registrationStep !== 2} disabled={signup && registrationStep !== 2}>
+          <legend id={signup && registrationStep === 2 ? 'registration-step' : undefined} tabIndex={-1} className="sr-only">{steps[2]}</legend>
         <label className="auth-full">{t('CNIC number', 'شناختی کارڈ نمبر')}<input required dir="ltr" inputMode="numeric" placeholder="00000-0000000-0" {...register('cnic')} /></label>
         <label>{signup ? t('Password (at least 9 characters)', 'پاس ورڈ (کم از کم ۹ حروف)') : t('Password', 'پاس ورڈ')}
           <span className="password">
@@ -280,27 +339,18 @@ function App() {
         {signup && <label>{t('Confirm password', 'پاس ورڈ کی تصدیق')}
           <input required type={showPassword ? 'text' : 'password'} minLength={minimumPasswordLength} maxLength={maximumPasswordLength} autoComplete="new-password" {...register('confirm')} />
         </label>}
-        {signup && registeringRole === 'inspector' && ([
-          ['qualifications', 'Qualifications', 'تعلیمی قابلیت'], ['experience', 'Inspection experience', 'معائنہ کا تجربہ'],
-          ['radius', 'Service radius (km)', 'خدمت کا دائرہ (کلومیٹر)'],
-        ].map(([key, en, ur]) => <label key={key}>{t(en, ur)}<input required type={key === 'radius' ? 'number' : 'text'} {...register(key)} /></label>))}
-        {signup && registeringRole === 'inspector' && <label>{t('Service district', 'خدمت کا ضلع')}
-          <select required disabled={!province} {...register('serviceDistrict')}>
-            <option value="">{t('Select service district', 'خدمت کا ضلع منتخب کریں')}</option>
-            {Object.keys(districts).map(name => <option key={name}>{name}</option>)}
-          </select>
-        </label>}
-        {signup && <label className="auth-full">{t('Profile photograph', 'پروفائل کی تصویر')}
-          <input type="file" accept="image/jpeg,image/png" onChange={event=>setProfilePhoto(event.target.files?.[0]??null)}/>
-        </label>}
-        {signup && registeringRole === 'inspector' && <label className="auth-full">{t('Photograph of qualification document', 'تعلیمی سند کی تصویر')}
-          <input type="file" required accept="image/jpeg,image/png" onChange={event=>setQualificationPhoto(event.target.files?.[0]??null)}/>
-        </label>}
         {signup && <label className="terms auth-full"><input type="checkbox" required {...register('terms')} />
           {t('I agree to provide accurate registration details and use the marketplace responsibly.',
             'میں درست معلومات فراہم کرنے اور بازار کو ذمہ داری سے استعمال کرنے پر متفق ہوں۔')}</label>}
+        </fieldset>
         {feedback && <p role="status" className="auth-full">{translate(feedback)}</p>}
-        <button className="auth-full auth-submit" disabled={isSubmitting}>{signup ? t('Register', 'رجسٹر کریں') : t('Sign in', 'لاگ ان کریں')}</button>
+        <div className="auth-step-actions auth-full">
+          {signup && registrationStep > 0 && <button type="button" className="secondary" disabled={isSubmitting}
+            onClick={() => moveToStep(registrationStep - 1)}>{t('Back', 'واپس')}</button>}
+          <button className="auth-submit" disabled={isSubmitting}>
+            {signup ? registrationStep < steps.length - 1 ? t('Continue', 'جاری رکھیں') : t('Create account', 'اکاؤنٹ بنائیں') : t('Sign in', 'لاگ ان کریں')}
+          </button>
+        </div>
       </form>
       {!signup && <PasswordHelp t={t} />}
     </section>
@@ -502,18 +552,20 @@ function App() {
 
         </>} /><Route path="*" element={<Navigate to={'/' + user.role} replace />} /></Routes>
         : <div className="auth-layout">
-          <div className="auth-photo">
-            <img src="/art/auth-wheat.jpg" alt="" fetchPriority="high" />
-            <div className="auth-photo-caption">
-              <p>{t('Pakistan’s grain marketplace', 'پاکستان کی اناج منڈی')}</p>
-              <span>{t('For farmers, buyers and inspection officers', 'کسانوں، خریداروں اور معائنہ افسران کے لیے')}</span>
+          <aside className="auth-market-rail" aria-hidden="true">
+            <Wheat size={45} strokeWidth={1.5} />
+            <strong>KissanKonnect</strong>
+          </aside>
+          <div className="auth-market-form">
+            <div className="auth-grain-strip" aria-hidden="true">
+              {['wheat', 'maize', 'rice'].map(grain => <img key={grain} src={'/art/' + grain + '-1.webp'} alt="" />)}
             </div>
-          </div>
           <Routes>
           <Route path="/register" element={authForm(true)} />
           <Route path="/login" element={authForm(false)} />
           <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
+          </div>
         </div>}
     </main>
   </div>

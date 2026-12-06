@@ -77,6 +77,10 @@ test('registration filters districts and localities and clears dependent selecti
   await page.getByRole('link', { name: 'Register' }).click()
   await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await page.getByRole('radio', { name: 'Buyer' }).check()
+  await page.getByLabel('Full name').fill('Test Buyer')
+  await page.getByLabel('Mobile number').fill('03000000000')
+  await page.getByRole('button', { name: 'Continue' }).click()
   const province = page.getByRole('combobox', { name: 'Province', exact: true })
   const district = page.getByRole('combobox', { name: 'District', exact: true })
   const tehsil = page.getByRole('combobox', { name: 'Tehsil', exact: true })
@@ -94,6 +98,26 @@ test('registration filters districts and localities and clears dependent selecti
   await city.selectOption('Karachi')
   await city.selectOption('__other__')
   await expect(page.getByLabel('Locality name')).toBeVisible()
+  await page.getByLabel('Locality name').fill('Sample town')
+  await tehsil.selectOption({ index: 1 })
+  await page.getByLabel('Complete address').fill('Sample address')
+  await page.getByRole('button', { name: 'Back' }).click()
+  await expect(page.getByLabel('Full name')).toHaveValue('Test Buyer')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByLabel('Locality name')).toHaveValue('Sample town')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByLabel('CNIC number').fill('99999-9970001-2')
+  await page.getByLabel(/Password \(at least 9 characters\)/).fill('TestPassword!1')
+  await page.getByLabel('Confirm password').fill('TestPassword!1')
+  await page.getByRole('checkbox').check()
+  await page.route('**/api/auth/register', async route => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      role: 'buyer', name: 'Test Buyer', district: 'Karachi East', local: 'Sample town', terms: true,
+    })
+    await route.fulfill({ status: 201, json: { status: 'active' } })
+  })
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page).toHaveURL(/\/login$/)
 })
 
 for (const role of ['farmer', 'buyer', 'inspector', 'admin']) {
