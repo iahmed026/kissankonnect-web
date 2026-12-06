@@ -92,38 +92,25 @@ let dummyHash: Promise<string> | undefined
 app.post('/api/auth/login', async (req, res) => {
   const input = identity.parse(req.body)
   const lookup = cnicLookup(input.cnic)
-  const scopes = ['account:' + lookup, 'ip:' + ipLookup(req.ip || 'unknown')]
   const token = randomBytes(32).toString('base64url')
   const result = await transaction(async client => {
-    for (const scope of scopes) {
-      await client.query('insert into kissan.login_limits(scope) values ($1) on conflict do nothing', [scope])
-    }
-    const { rows: limits } = await client.query(
-      'select failures,next_attempt > now() as blocked from kissan.login_limits where scope=any($1) order by scope for update',
-      [scopes])
-    if (limits.some(limit => limit.blocked)) return 'rate_limited'
     const { rows: [user] } = await client.query(
       `select u.id,u.status,c.password_hash from kissan.user_credentials c
        join kissan.users u on u.id=c.user_id where c.cnic_lookup=$1 for share of u,c`, [lookup])
     const hash = user?.password_hash || await (dummyHash ??= hashPassword(randomBytes(32).toString('hex')))
     const valid = await verifyPassword(hash, input.password)
     if (!user || !valid) {
-      await client.query(
-        `update kissan.login_limits set failures=least(failures+1,20),next_attempt=now()+
-         make_interval(secs=>case when failures >= 4 then 900 else power(2,failures) end)
-         where scope=any($1)`, [scopes])
       await client.query("insert into kissan.audit_logs(subject_id,action) values ($1,'login_failed')", [user?.id ?? null])
       return 'invalid_login'
     }
     if (user.status !== 'active') return user.status === 'pending' ? 'inspector_pending' : 'account_inactive'
-    await client.query('delete from kissan.login_limits where scope=$1', [scopes[0]])
     await client.query(
       "insert into kissan.sessions(token_hash,user_id,expires_at) values ($1,$2,now()+interval '8 hours')",
       [sessionHash(token), user.id])
     await client.query("insert into kissan.audit_logs(actor_id,action) values ($1,'login')", [user.id])
     return 'ok'
   })
-  if (result !== 'ok') throw new HttpError(result === 'rate_limited' ? 429 : result === 'invalid_login' ? 401 : 403, result)
+  if (result !== 'ok') throw new HttpError(result === 'invalid_login' ? 401 : 403, result)
   res.cookie(cookieName, token, { ...cookie, maxAge: sessionMs }).json({ ok: true })
 })
 

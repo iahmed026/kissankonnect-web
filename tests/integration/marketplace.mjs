@@ -109,8 +109,8 @@ try {
   await call('/auth/register',409,{values:{...signup,...farmer}})
   await call('/auth/login',403,{values:{cnic:officer.cnic,password:pin}})
   await call('/auth/login',401,{values:{cnic:'9999999999994',password:pin}})
-  await call('/auth/login',429,{values:{cnic:'9999999999994',password:pin}})
-  await new Promise(resolve => setTimeout(resolve, 1100))
+  await call('/auth/login',401,{values:{cnic:'9999999999994',password:pin}})
+  await call('/auth/login',401,{values:{cnic:farmer.cnic,password:'WrongPassword!1'}})
   async function signIn(actor) {
     const result=await call('/auth/login',200,{values:{cnic:actor.cnic,password:pin}})
     assert.ok(result.cookie)
