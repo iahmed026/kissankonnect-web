@@ -177,8 +177,17 @@ function App() {
       ['name', 'Full name', 'پورا نام'], ['phone', 'Mobile number', 'موبائل نمبر'],
     ]
     return <section className="auth-card">
-      <h1>{signup ? t('Create an account', 'اکاؤنٹ بنائیں') : t('Sign in', 'لاگ ان کریں')}</h1>
-      <form onSubmit={handleSubmit(async values => {
+      <nav className="auth-switch" aria-label={t('Account access', 'اکاؤنٹ تک رسائی')}>
+        <Link to="/login" aria-current={signup ? undefined : 'page'} onClick={() => { setFeedback(''); reset() }}>
+          {t('Sign in', 'لاگ ان کریں')}
+        </Link>
+        <Link to="/register" aria-current={signup ? 'page' : undefined} onClick={() => { setFeedback(''); reset() }}>
+          {t('Register', 'رجسٹر کریں')}
+        </Link>
+      </nav>
+      <h1>{signup ? t('Create your account', 'اکاؤنٹ بنائیں') : t('Welcome back', 'خوش آمدید')}</h1>
+      {!signup && <p className="auth-intro">{t('Sign in with your CNIC and password.', 'اپنے شناختی کارڈ نمبر اور پاس ورڈ سے لاگ ان کریں۔')}</p>}
+      <form className={signup ? "auth-form auth-form-register" : "auth-form"} onSubmit={handleSubmit(async values => {
         setFeedback('')
         try {
           if (signup) {
@@ -203,7 +212,7 @@ function App() {
           }
         } catch (error) { setFeedback((error as Error).message) }
       })}>
-        {signup && <label>{t('Account type', 'اکاؤنٹ کی قسم')}
+        {signup && <label className="auth-full">{t('Account type', 'اکاؤنٹ کی قسم')}
           <select value={registeringRole} onChange={event => setRegisteringRole(event.target.value)}>
             <option value="farmer">{t('Farmer', 'کسان')}</option>
             <option value="buyer">{t('Buyer', 'خریدار')}</option>
@@ -251,10 +260,10 @@ function App() {
               <option value={otherLocality}>{t('Other city, town or village', 'دوسرا شہر، قصبہ یا گاؤں')}</option>
             </select>
           </label>
-          {cityChoice === otherLocality && <label>{t('Locality name', 'علاقے کا نام')}<input required {...register('local')} /></label>}
-          <label>{t('Complete address', 'مکمل پتہ')}<input required {...register('address')} /></label>
+          {cityChoice === otherLocality && <label className="auth-full">{t('Locality name', 'علاقے کا نام')}<input required {...register('local')} /></label>}
+          <label className="auth-full">{t('Complete address', 'مکمل پتہ')}<input required {...register('address')} /></label>
         </>}
-        <label>{t('CNIC number', 'شناختی کارڈ نمبر')}<input required dir="ltr" inputMode="numeric" placeholder="00000-0000000-0" {...register('cnic')} /></label>
+        <label className="auth-full">{t('CNIC number', 'شناختی کارڈ نمبر')}<input required dir="ltr" inputMode="numeric" placeholder="00000-0000000-0" {...register('cnic')} /></label>
         <label>{signup ? t('Password (at least 9 characters)', 'پاس ورڈ (کم از کم ۹ حروف)') : t('Password', 'پاس ورڈ')}
           <span className="password">
             <input required dir="ltr" type={showPassword ? 'text' : 'password'}
@@ -278,21 +287,18 @@ function App() {
             {Object.keys(districts).map(name => <option key={name}>{name}</option>)}
           </select>
         </label>}
-        {signup && <label>{t('Profile photograph', 'پروفائل کی تصویر')}
+        {signup && <label className="auth-full">{t('Profile photograph', 'پروفائل کی تصویر')}
           <input type="file" accept="image/jpeg,image/png" onChange={event=>setProfilePhoto(event.target.files?.[0]??null)}/>
         </label>}
-        {signup && registeringRole === 'inspector' && <label>{t('Photograph of qualification document', 'تعلیمی سند کی تصویر')}
+        {signup && registeringRole === 'inspector' && <label className="auth-full">{t('Photograph of qualification document', 'تعلیمی سند کی تصویر')}
           <input type="file" required accept="image/jpeg,image/png" onChange={event=>setQualificationPhoto(event.target.files?.[0]??null)}/>
         </label>}
-        {signup && <label className="terms"><input type="checkbox" required {...register('terms')} />
+        {signup && <label className="terms auth-full"><input type="checkbox" required {...register('terms')} />
           {t('I agree to provide accurate registration details and use the marketplace responsibly.',
             'میں درست معلومات فراہم کرنے اور بازار کو ذمہ داری سے استعمال کرنے پر متفق ہوں۔')}</label>}
-        {feedback && <p role="status">{translate(feedback)}</p>}
-        <button disabled={isSubmitting}>{signup ? t('Register', 'رجسٹر کریں') : t('Sign in', 'لاگ ان کریں')}</button>
+        {feedback && <p role="status" className="auth-full">{translate(feedback)}</p>}
+        <button className="auth-full auth-submit" disabled={isSubmitting}>{signup ? t('Register', 'رجسٹر کریں') : t('Sign in', 'لاگ ان کریں')}</button>
       </form>
-      <Link onClick={() => { setFeedback(''); reset() }} to={signup ? '/login' : '/register'}>
-        {signup ? t('Already registered? Sign in', 'اکاؤنٹ ہے؟ لاگ ان کریں') : t('Create an account', 'اکاؤنٹ بنائیں')}
-      </Link>
       {!signup && <PasswordHelp t={t} />}
     </section>
   }
@@ -468,11 +474,20 @@ function App() {
           <div className="dashboard-view" hidden={page !== 'profile'}><ProfilePanel userId={user.id} t={t} /></div>
 
         </>} /><Route path="*" element={<Navigate to={'/' + user.role} replace />} /></Routes>
-        : <Routes>
+        : <div className="auth-layout">
+          <div className="auth-photo">
+            <img src="/art/auth-wheat.jpg" alt="" fetchPriority="high" />
+            <div className="auth-photo-caption">
+              <p>{t('Pakistan’s grain marketplace', 'پاکستان کی اناج منڈی')}</p>
+              <span>{t('For farmers, buyers and inspection officers', 'کسانوں، خریداروں اور معائنہ افسران کے لیے')}</span>
+            </div>
+          </div>
+          <Routes>
           <Route path="/register" element={authForm(true)} />
           <Route path="/login" element={authForm(false)} />
           <Route path="*" element={<Navigate to="/login" replace />} />
-        </Routes>}
+          </Routes>
+        </div>}
     </main>
   </div>
 }

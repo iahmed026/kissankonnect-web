@@ -22,7 +22,7 @@ export function PasswordHelp({t}:{t:T}){
   const [feedback,setFeedback]=useState('')
   const [busy,setBusy]=useState(false)
   return <details>
-    <summary>{t('Password help','پاس ورڈ کی مدد')}</summary>
+    <summary>{t('Forgot your password?','پاس ورڈ بھول گئے؟')}</summary>
     <form onSubmit={async event=>{
       event.preventDefault()
       const form=event.currentTarget

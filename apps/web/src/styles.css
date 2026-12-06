@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif&display=swap");
 @import "tailwindcss";
 
 :root { font-family: system-ui, "Noto Nastaliq Urdu", sans-serif; color: #173729; background: #f2f6ed; }
@@ -117,12 +118,109 @@ body { min-width: 0; font-size: 15px; }
 .dashboard-shortcuts a:hover { background: #eef6e9; }
 .dashboard-shortcuts span { font-size: 22px; }
 .dashboard-shortcuts strong { font-size: 23px; }
-.auth-root { min-height: 100dvh; background: linear-gradient(145deg,#123f29,#286b44 58%,#e9f2df 58%); }
-.auth-root .topbar { background: transparent; border: 0; }
-.auth-root .workspace-brand, .auth-root .workspace-brand strong span { color: white; }
-.auth-page { display: grid; place-items: center; width: 100%; max-width: 540px; padding: 24px; }
-.auth-page .auth-card { width: 100%; padding: clamp(16px, 5vw, 28px); box-shadow: 0 22px 70px #0c302b35; }
-.assistant { z-index: 18; }
+.auth-root {
+  --auth-cream: #f6f3eb;
+  --auth-paper: #fffdf8;
+  --auth-green: #20533a;
+  --auth-line: #d8dfd3;
+  --auth-muted: #526259;
+  min-height: 100dvh;
+  background: var(--auth-cream);
+  color: #172d22;
+  font-family: "DM Sans", system-ui, sans-serif;
+}
+:root[lang=ur] .auth-root { font-family: "Noto Nastaliq Urdu", system-ui, sans-serif; }
+.auth-root .topbar { background: var(--auth-cream); border-color: var(--auth-line); }
+.auth-root .topbar .secondary { background: var(--auth-paper); }
+.auth-page { width: 100%; max-width: 1320px; padding: clamp(14px, 3vw, 32px); }
+.auth-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: clamp(14px, 2.5vw, 28px);
+  align-items: center;
+}
+.auth-photo {
+  isolation: isolate;
+  position: relative;
+  min-height: 540px;
+  align-self: stretch;
+  display: flex;
+  align-items: end;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #47583b;
+}
+.auth-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 54%;
+  z-index: -2;
+}
+.auth-photo::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #11281ff5, #16332692 27%, transparent 65%);
+  z-index: -1;
+}
+.auth-photo-caption { color: #fffbeb; padding: clamp(18px, 4vw, 38px); }
+.auth-photo-caption p, .auth-page .auth-card h1 {
+  font: 400 clamp(30px, 4vw, 55px)/1.08 "Instrument Serif", Georgia, serif;
+}
+:root[lang=ur] .auth-photo-caption p, :root[lang=ur] .auth-page .auth-card h1 {
+  font: 600 clamp(23px, 3vw, 36px)/1.9 "Noto Nastaliq Urdu", system-ui, sans-serif;
+}
+.auth-photo-caption span { display: block; margin-block-start: 4px; }
+.auth-page .auth-card {
+  width: 100%;
+  background: var(--auth-paper);
+  border-color: var(--auth-line);
+  border-radius: 16px;
+  padding: clamp(16px, 3vw, 34px);
+}
+.auth-switch {
+  display: flex;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  margin-block-end: 20px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #e9eee2;
+}
+.auth-switch a {
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 5px 12px;
+  border-radius: 7px;
+  color: var(--auth-muted);
+  text-decoration: none;
+}
+.auth-switch a[aria-current=page] {
+  background: var(--auth-paper);
+  color: var(--auth-green);
+  font-weight: 700;
+}
+.auth-intro { margin-block-start: 8px; color: var(--auth-muted); }
+.auth-form-register { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.auth-form .auth-full { grid-column: 1 / -1; }
+.auth-card input, .auth-card select { max-width: 100%; border-color: var(--auth-line); }
+.auth-card .auth-submit { background: var(--auth-green); }
+.auth-card summary { color: var(--auth-green); }
+
+@media (max-width: 700px) {
+  .auth-layout { grid-template-columns: minmax(0, 1fr); }
+  .auth-photo { min-height: 174px; }
+  .auth-photo img { object-position: center 52%; }
+  .auth-card input, .auth-card select { font-size: 16px; }
+}
+@media (max-width: 430px) {
+  .auth-form-register { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 1180px) {
   .dashboard-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

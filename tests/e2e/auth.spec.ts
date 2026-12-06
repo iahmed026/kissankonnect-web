@@ -6,10 +6,10 @@ test('English and Urdu login render in a narrow browser', async ({ page }) => {
   }))
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
   await page.getByRole('button', { name: 'اردو' }).click()
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
-  await expect(page.getByRole('heading', { name: 'لاگ ان کریں' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'خوش آمدید' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 })
 
@@ -47,7 +47,11 @@ test('registration filters districts and localities and clears dependent selecti
   await page.route('**/api/auth/session', route => route.fulfill({
     status: 401, json: { error: 'session_required' },
   }))
-  await page.goto('/register')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/login')
+  await page.getByRole('link', { name: 'Register' }).click()
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   const province = page.getByRole('combobox', { name: 'Province', exact: true })
   const district = page.getByRole('combobox', { name: 'District', exact: true })
   const tehsil = page.getByRole('combobox', { name: 'Tehsil', exact: true })
