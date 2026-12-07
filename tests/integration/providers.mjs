@@ -21,6 +21,12 @@ globalThis.fetch = async (url, options) => {
     return bytes ? new Response(bytes) : new Response(null, { status: 404 })
   }
   if (target.hostname === 'api.openai.com' && process.env.OPENAI_API_KEY === 'fixture') {
+      if(target.pathname==='/v1/realtime/calls') {
+        const session=JSON.parse(options.body.get('session'))
+        if(options.body.get('sdp')!=='v=0'||!session.audio.input.turn_detection.interrupt_response||
+          session.tools[0].name!=='ask_farmer_assistant') return new Response(null,{status:400})
+        return new Response('v=0',{headers:{'Content-Type':'application/sdp'}})
+      }
       const request=JSON.parse(options.body)
       if(!request.instructions.includes('natural Urdu')||request.store!==false||!request.text.format.strict)
         return new Response(null,{status:400})

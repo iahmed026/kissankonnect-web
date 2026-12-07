@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useRealtimeFarmerVoice } from './useRealtimeFarmerVoice'
 import { estimateInput, estimateProfit, expenseDraft, listingPatch, listingRequired } from '../../../packages/shared/farmer-assistant'
 import type { ListingPatch, Topic } from '../../../packages/shared/farmer-assistant'
 
@@ -162,13 +163,9 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
   const [feedback,setFeedback]=useState('')
   const [busy,setBusy]=useState(false)
   const [recording,setRecording]=useState(false)
-  const [conversation,setConversation]=useState(false)
-  const [speaking,setSpeaking]=useState(false)
-  const voiceSession=useRef(0)
-  const voiceTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
+  const realtime=useRealtimeFarmerVoice(send,setFeedback)
+  const conversation=realtime.state!=='idle'
   const requestPending=useRef(false)
-  const sendLatest=useRef<(text:string)=>Promise<string|undefined>>(async()=>undefined)
-  const startLatest=useRef<(session:number)=>void>(()=>undefined)
   const [expenseRecords,setExpenseRecords]=useState<{id:string;crop:string;season:string;category:string;amount:string;spent_on:string}[]|null>(null)
   const recognizer=useRef<Recognition|null>(null)
   const speak=useRef<HTMLButtonElement>(null)
@@ -196,13 +193,7 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
       stopVoice()
     }
   },[visible])
-  useEffect(()=>{
-    sendLatest.current=send
-    startLatest.current=voice
-  })
   useEffect(()=>()=>{
-    voiceSession.current++
-    clearTimeout(voiceTimer.current)
     const current=recognizer.current
     recognizer.current=null
     current?.abort()
@@ -215,20 +206,16 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
     opener.current?.focus()
   }
   function stopVoice() {
-    voiceSession.current++
-    clearTimeout(voiceTimer.current)
-    setConversation(false)
-    setSpeaking(false)
+    realtime.stop()
     setRecording(false)
     const current=recognizer.current
     recognizer.current=null
     current?.abort()
     window.speechSynthesis?.cancel()
   }
-  function voice(session=0) {
+  function voice() {
     if(!Speech||recognizer.current) return
     const initial=message.trim()
-    let spoken=''
     try {
       setFeedback('')
       const recordingTool=new Speech()
@@ -236,9 +223,8 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
       recordingTool.lang=chatLanguage==='ur'?'ur-PK':'en-PK'
       recordingTool.onresult=event=>{
         const words=Array.from(event.results).map(result=>result[0]?.transcript??'').join(' ').trim()
-        spoken=words.slice(0,1500)
-        setMessage((session?spoken:[initial,words].filter(Boolean).join(' ')).slice(0,1500))
-        if(!session) transcript.current?.focus()
+        setMessage([initial,words].filter(Boolean).join(' ').slice(0,1500))
+        transcript.current?.focus()
       }
       recordingTool.onerror=()=>{
         if(recognizer.current!==recordingTool) return
@@ -249,43 +235,10 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
         if(recognizer.current!==recordingTool) return
         recognizer.current=null
         setRecording(false)
-        if(session&&voiceSession.current===session) {
-          if(spoken.length>=2) void speakTurn(spoken,session)
-          else stopVoice()
-        }
       }
       setRecording(true)
       recordingTool.start()
     } catch {stopVoice();setFeedback(tr('Microphone input failed. You can type instead.','مائیک دستیاب نہیں۔ آپ لکھ سکتے ہیں۔'))}
-  }
-  async function speakTurn(message:string,session:number) {
-    const started=Date.now()
-    const reply=await sendLatest.current(message)
-    if(voiceSession.current!==session) return
-    if(!reply) {stopVoice();return}
-    if(!('speechSynthesis' in window)) {
-      stopVoice()
-      setFeedback('آواز میں جواب دستیاب نہیں۔ تحریری جواب نیچے موجود ہے۔')
-      return
-    }
-    const utterance=new SpeechSynthesisUtterance(reply)
-    utterance.lang='ur-PK'
-    const urduVoice=window.speechSynthesis.getVoices?.().find(voice=>/^ur(?:-|$)/i.test(voice.lang))
-    if(urduVoice) utterance.voice=urduVoice
-    utterance.onend=()=>{
-      if(voiceSession.current!==session) return
-      setSpeaking(false)
-      voiceTimer.current=setTimeout(()=>{
-        if(voiceSession.current===session) startLatest.current(session)
-      },Math.max(0,3100-(Date.now()-started)))
-    }
-    utterance.onerror=()=>{
-      if(voiceSession.current!==session) return
-      stopVoice()
-      setFeedback('آواز میں جواب دستیاب نہیں۔ تحریری جواب نیچے موجود ہے۔')
-    }
-    setSpeaking(true)
-    window.speechSynthesis.speak(utterance)
   }
   async function send(value:string) {
     const sent=value.trim()
@@ -381,23 +334,26 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
           {!expenseRecords.length&&<li>{tr('No saved expenses.','کوئی محفوظ اخراجات نہیں۔')}</li>}</ul>}
       </>}
       <form onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!recording&&!conversation) void send(message)}}>
-        <label>{tr('Question or editable voice transcript','سوال یا قابل ترمیم صوتی عبارت')}
+        <label>{farmer?'اپنا سوال لکھیں':tr('Question or editable voice transcript','سوال یا قابل ترمیم صوتی عبارت')}
           <textarea ref={transcript} dir="auto" required value={message} maxLength={1500} onChange={e=>setMessage(e.target.value)}/>
         </label>
         <div className="actions">
           <button disabled={busy||recording||conversation}>{busy?tr('Sending…','بھیجا جا رہا ہے…'):tr('Send','بھیجیں')}</button>
-          {Speech&&<button ref={speak} type="button" className="secondary" disabled={busy&&!conversation} onClick={()=>{
+          {(farmer||Speech)&&<button ref={speak} type="button" className="secondary" disabled={busy&&!conversation} onClick={()=>{
             if(farmer) {
               if(conversation) stopVoice()
-              else {setConversation(true);voice(++voiceSession.current)}
+              else void realtime.start()
             } else if(recording) recognizer.current?.stop()
             else voice()
           }}>{farmer?(conversation?'صوتی گفتگو بند کریں':'صوتی گفتگو شروع کریں'):
             recording?tr('Stop recording','ریکارڈنگ بند کریں'):tr('Tap to speak','بولنے کے لیے دبائیں')}</button>}
         </div>
-        {speaking&&<p role="status">معاون جواب پڑھ رہا ہے۔</p>}
+        {realtime.state==='connecting'&&<p role="status">صوتی رابطہ قائم ہو رہا ہے۔</p>}
+        {realtime.state==='speaking'&&<p role="status">معاون جواب دے رہا ہے۔ آپ درمیان میں بول سکتے ہیں۔</p>}
+        {realtime.state==='waiting'&&<p role="status">معاون جواب تیار کر رہا ہے۔</p>}
+        {realtime.state==='listening'&&<p role="status">معاون سن رہا ہے۔</p>}
         {recording&&<p role="status">{tr('Microphone is recording.','مائیک ریکارڈ کر رہا ہے۔')}</p>}
-        {!Speech&&<p>{tr('Voice input is unavailable in this browser. You can type instead.','اس براؤزر میں آواز دستیاب نہیں۔ آپ لکھ سکتے ہیں۔')}</p>}
+        {!farmer&&!Speech&&<p>{tr('Voice input is unavailable in this browser. You can type instead.','اس براؤزر میں آواز دستیاب نہیں۔ آپ لکھ سکتے ہیں۔')}</p>}
       </form>
       {feedback&&<p role="status">{feedback}</p>}
     </section>}

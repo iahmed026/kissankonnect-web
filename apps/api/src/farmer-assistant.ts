@@ -1,4 +1,5 @@
 import express from 'express'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { assistantTopics, estimateInput, estimateProfit, expenseDraft, listingPatch, listingRequired, locale }
   from '../../../packages/shared/farmer-assistant.js'
@@ -96,6 +97,33 @@ export function farmerAssistant(account:(token:unknown)=>Promise<Actor>,cookie:s
     if(user.role!=='farmer') throw new HttpError(403,'forbidden')
     return user
   }
+  router.post('/assistant/voice',async(req,res)=>{
+    const user=await farmer(req.cookies[cookie])
+    const {sdp}=z.object({sdp:z.string().startsWith('v=0').max(24_000)}).parse(req.body)
+    const {OPENAI_API_KEY:key,OPENAI_REALTIME_MODEL:model='gpt-realtime-2.1'}=process.env
+    if(!key) throw new HttpError(503,'voice_configuration_required')
+    const quota=await database().query(`insert into kissan.login_limits(scope,next_attempt) values($1,now()+interval '15 seconds')
+      on conflict(scope) do update set next_attempt=excluded.next_attempt
+      where kissan.login_limits.next_attempt<=now() returning scope`,['assistant-voice:'+user.id])
+    if(!quota.rowCount) throw new HttpError(429,'rate_limited')
+    const body=new FormData()
+    body.set('sdp',sdp)
+    body.set('session',JSON.stringify({
+      type:'realtime',model,
+      instructions:'You are the KissanKonnect voice assistant. Speak only in natural Urdu. For each substantive user request, call ask_farmer_assistant with their latest request as heard, preserving crop names, quantities and corrections. Speak the returned Urdu answer briefly and accurately. Do not invent account data or claim to save or publish anything. You may greet the farmer directly in Urdu.',
+      audio:{input:{turn_detection:{type:'semantic_vad',eagerness:'medium',create_response:true,interrupt_response:true}},output:{voice:'marin'}},
+      tools:[{type:'function',name:'ask_farmer_assistant',description:'Get the Urdu answer and optional draft suggestions for the latest request.',
+        parameters:{type:'object',properties:{message:{type:'string'}},required:['message'],additionalProperties:false}}],
+    }))
+    const upstream=await fetch('https://api.openai.com/v1/realtime/calls',{
+      method:'POST',headers:{Authorization:'Bearer '+key,'OpenAI-Safety-Identifier':createHash('sha256').update(user.id).digest('hex')},
+      body,signal:AbortSignal.timeout(15000),
+    }).catch(()=>null)
+    if(!upstream?.ok) throw new HttpError(503,'voice_unavailable')
+    const answer=await upstream.text()
+    if(!answer.startsWith('v=0')) throw new HttpError(503,'voice_unavailable')
+    res.set('Cache-Control','no-store').type('application/sdp').send(answer)
+  })
   router.get('/assistant/history',async(req,res)=>{
     const user=await account(req.cookies[cookie])
     if(!['farmer','buyer'].includes(user.role)) throw new HttpError(403,'forbidden')

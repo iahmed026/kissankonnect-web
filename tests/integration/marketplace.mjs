@@ -281,6 +281,14 @@ try {
   assert.equal(completed.order_status,'completed')
   assert.equal(completed.receipt.total,'69000.00')
   const farmerAccount=(await call('/auth/session',200,{cookie:farmerCookie})).data
+  await call('/assistant/voice',403,{cookie:buyerCookie,values:{sdp:'v=0'}})
+  await call('/assistant/voice',400,{cookie:farmerCookie,values:{sdp:'invalid'}})
+  const voice=await fetch(origin+'/api/assistant/voice',{method:'POST',
+    headers:{Cookie:farmerCookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({sdp:'v=0'})})
+  assert.equal(voice.status,200)
+  assert.match(voice.headers.get('content-type'),/^application\/sdp/)
+  assert.equal(await voice.text(),'v=0')
+  await call('/assistant/voice',429,{cookie:farmerCookie,values:{sdp:'v=0'}})
   const ask=async values=>{
     await database.query("delete from kissan.login_limits where scope=$1",['assistant:'+farmerAccount.id])
     return (await call('/assistant',200,{cookie:farmerCookie,values})).data
