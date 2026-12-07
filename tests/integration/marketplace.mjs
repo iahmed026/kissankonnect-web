@@ -57,7 +57,7 @@ try {
     SESSION_SECRET: randomBytes(32).toString('hex'), DATA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     CNIC_LOOKUP_KEY: randomBytes(32).toString('hex'), GEMINI_API_KEY: 'fixture', GEMINI_MODEL: 'fixture',
     SUPABASE_URL: 'https://integration-storage.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
-    FARMER_MARKET_RATES_URL:'https://integration-markets.invalid',FARMER_OPEN_METEO:'false',
+    FARMER_MARKET_RATES_URL:'https://integration-markets.invalid',FARMER_OPEN_METEO:'false',OPENAI_API_KEY:'fixture',
     KK_FAIL_PHOTO: (await sharp(png(40)).flatten({background:'#ffffff'}).jpeg({quality:82}).toBuffer()).toString('base64'),
   }
   const administrator = { name:'Integration Administrator',cnic:'9999999999990' }

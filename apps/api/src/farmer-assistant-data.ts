@@ -41,7 +41,7 @@ export function chooseTopic(text:string,previous?:string|null):Topic {
   if (/agreement|delivery|dispatch|handover|payment|dispute|receipt|adaigi|معاہد|ترسیل|روانگی|ادائیگی|تنازع|وصولی/.test(input) || /\bag-\d+/i.test(input)) return 'agreements'
   if (/bid|counteroffer|offers|peshkash|پیشکش|بولی/.test(input)) return 'bids'
   if (/training|scheme|extension|government|تربیت|اسکیم|زرعی دفتر/.test(input)) return 'support'
-  if (/listing|sell crop|list crop|bech|فروخت|درج|kilos?|maunds?|mond|\bmann?\b|من\s|basmati|باسمتی|مقدار.*کر|quantity.*change|change.*quantity/.test(input)) return 'listing'
+  if (/listing|sell crop|list crop|bech|فروخت|درج|kilos?|maunds?|mond|\bmann?\b|من\s|basmati|باسمتی|مقدار.*کر|quantity.*change|change.*quantity|quantity\s+\d|miqda{1,2}r\s+\d/.test(input)) return 'listing'
   if (/^(what about|and |what if|how about|aur |phir |اور |پھر )/.test(input) &&
       ['listing','bids','agreements','expenses','market','weather','support'].includes(previous??'')) return previous as Topic
   return 'guidance'

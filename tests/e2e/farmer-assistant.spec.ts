@@ -22,13 +22,13 @@ async function mockAssistant(page:Page) {
 test('typed listing review applies fields, keeps missing values blank and recovers after reload',async({page})=>{
   await mockAssistant(page)
   await page.goto('/farmer#crops')
-  await page.getByRole('button',{name:'AI Farmer Assistant',exact:true}).click()
-  const assistant=page.getByRole('region',{name:'AI Farmer Assistant'})
-  await assistant.getByLabel('Question or editable voice transcript').fill('50 maunds of Basmati 1121 rice in Faisalabad at PKR 4500 per maund')
-  await assistant.getByRole('button',{name:'Send',exact:true}).click()
-  await expect(assistant.getByRole('heading',{name:'Review crop draft'})).toBeVisible()
-  await expect(assistant.getByText(/Still needed/)).toContainText('Harvest date')
-  await assistant.getByRole('button',{name:'Fill crop form for review'}).click()
+  await page.getByRole('button',{name:'زرعی معاون',exact:true}).click()
+  const assistant=page.getByRole('region',{name:'زرعی معاون'})
+  await assistant.getByLabel('سوال یا قابل ترمیم صوتی عبارت').fill('50 maunds of Basmati 1121 rice in Faisalabad at PKR 4500 per maund')
+  await assistant.getByRole('button',{name:'بھیجیں',exact:true}).click()
+  await expect(assistant.getByRole('heading',{name:'فصل کے مسودے کا جائزہ'})).toBeVisible()
+  await expect(assistant.getByText(/ابھی درکار ہے/)).toContainText('کٹائی کی تاریخ')
+  await assistant.getByRole('button',{name:'جائزے کے لیے فصل کا فارم بھریں'}).click()
   const form=page.locator('#crops form')
   await expect(form.getByRole('button',{name:'Rice'})).toHaveAttribute('aria-pressed','true')
   await expect(form.getByLabel('Variety')).toHaveValue('Basmati 1121')
@@ -43,43 +43,52 @@ test('typed listing review applies fields, keeps missing values blank and recove
   await expect(page.getByRole('button',{name:'Publish listing'})).toHaveCount(0)
 })
 
-test('mobile Urdu voice transcript can be stopped, edited, and corrected in mixed language',async({page})=>{
+test('Urdu hands-free voice sends a turn, plays its reply, and listens again',async({page})=>{
   await page.setViewportSize({width:390,height:850})
-  await page.addInitScript(words=>{
+  await page.addInitScript(()=>{
     Object.defineProperty(window,'SpeechRecognition',{value:class {
+      lang=''
       onresult?: (e:unknown)=>void
       onend?: ()=>void
-      start() {}
-      stop() {this.onresult?.({results:[[{transcript:words}]]});this.onend?.()}
+      start() {
+        window.addEventListener('fixture-voice',event=>{
+          this.onresult?.({results:[[{transcript:(event as CustomEvent).detail}]]})
+          this.onend?.()
+        },{once:true})
+      }
       abort() {this.onend?.()}
     }})
-  },transcript)
+    Object.defineProperty(window,'speechSynthesis',{value:{
+      speak(utterance:SpeechSynthesisUtterance) {
+        window.addEventListener('fixture-reply-done',()=>utterance.onend?.(new Event('end') as SpeechSynthesisEvent),{once:true})
+      },
+      cancel() {},
+    }})
+  })
   await mockAssistant(page)
   await page.goto('/farmer#crops')
   await page.getByRole('button',{name:'List Crop by Voice',exact:true}).click()
-  await page.getByLabel('Reply and voice language').selectOption('ur')
   const assistant=page.getByRole('region',{name:'زرعی معاون'})
   await expect(assistant).toHaveAttribute('dir','rtl')
-  const box=await assistant.boundingBox()
-  expect(box?.width).toBe(390)
-  await assistant.getByRole('button',{name:'بولنے کے لیے دبائیں'}).click()
+  await expect(assistant.getByRole('combobox')).toHaveCount(0)
+  await assistant.getByRole('button',{name:'صوتی گفتگو شروع کریں'}).click()
   await expect(assistant.getByText('مائیک ریکارڈ کر رہا ہے۔')).toBeVisible()
-  await assistant.getByRole('button',{name:'ریکارڈنگ بند کریں'}).click()
-  const input=assistant.getByLabel('سوال یا قابل ترمیم صوتی عبارت')
-  await expect(input).toHaveValue(transcript)
-  await input.fill(transcript+' براہ کرم')
-  const voiceRequest=page.waitForRequest(req=>req.url().endsWith('/api/assistant')&&req.method()==='POST')
-  await assistant.getByRole('button',{name:'بھیجیں',exact:true}).click()
-  expect((await voiceRequest).postDataJSON()).toMatchObject({message:transcript+' براہ کرم',language:'ur'})
-  await expect(assistant.getByRole('button',{name:'جائزے کے لیے فصل کا فارم بھریں'})).toBeVisible()
-  await input.fill('quantity 60 kar dein')
-  await assistant.getByRole('button',{name:'بھیجیں',exact:true}).click()
-  await expect(input).toHaveValue('')
+  const firstTurn=page.waitForRequest(req=>req.url().endsWith('/api/assistant')&&req.method()==='POST')
+  await page.evaluate(words=>window.dispatchEvent(new CustomEvent('fixture-voice',{detail:words})),transcript)
+  expect((await firstTurn).postDataJSON()).toMatchObject({message:transcript,language:'ur'})
+  await expect(assistant.getByText('معاون جواب پڑھ رہا ہے۔')).toBeVisible()
+  await expect(assistant.getByText('مائیک ریکارڈ کر رہا ہے۔')).toHaveCount(0)
+  await page.evaluate(()=>window.dispatchEvent(new Event('fixture-reply-done')))
+  await expect(assistant.getByText('مائیک ریکارڈ کر رہا ہے۔')).toBeVisible({timeout:7000})
+  const secondTurn=page.waitForRequest(req=>req.url().endsWith('/api/assistant')&&req.method()==='POST')
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('fixture-voice',{detail:'quantity 60 kar dein'})))
+  expect((await secondTurn).postDataJSON()).toMatchObject({message:'quantity 60 kar dein',draft:{variety:'Basmati 1121'}})
+  await expect(assistant.getByText('معاون جواب پڑھ رہا ہے۔')).toBeVisible()
+  await assistant.getByRole('button',{name:'صوتی گفتگو بند کریں'}).click()
   await assistant.getByRole('button',{name:'جائزے کے لیے فصل کا فارم بھریں'}).click()
   const form=page.locator('#crops form')
   await expect(form.getByLabel('Quantity',{exact:true})).toHaveValue('60')
   await expect(form.getByLabel('Price per unit (PKR)')).toHaveValue('4500')
-  await expect(form.getByLabel('Variety')).toHaveValue('Basmati 1121')
 })
 
 test('a denied microphone leaves the text composer usable',async({page})=>{
@@ -94,10 +103,10 @@ test('a denied microphone leaves the text composer usable',async({page})=>{
   await mockAssistant(page)
   await page.goto('/farmer#crops')
   await page.getByRole('button',{name:'List Crop by Voice',exact:true}).click()
-  const assistant=page.getByRole('region',{name:'AI Farmer Assistant'})
-  await assistant.getByRole('button',{name:'Tap to speak'}).click()
-  await expect(assistant.getByText('Microphone input failed. You can type instead.')).toBeVisible()
-  await assistant.getByLabel('Question or editable voice transcript').fill('List Basmati rice')
-  await assistant.getByRole('button',{name:'Send',exact:true}).click()
-  await expect(assistant.getByText('What is the harvest date?')).toBeVisible()
+  const assistant=page.getByRole('region',{name:'زرعی معاون'})
+  await assistant.getByRole('button',{name:'صوتی گفتگو شروع کریں'}).click()
+  await expect(assistant.getByText('مائیک دستیاب نہیں۔ آپ لکھ سکتے ہیں۔')).toBeVisible()
+  await assistant.getByLabel('سوال یا قابل ترمیم صوتی عبارت').fill('List Basmati rice')
+  await assistant.getByRole('button',{name:'بھیجیں',exact:true}).click()
+  await expect(assistant.getByText('کٹائی کی تاریخ کیا ہے؟')).toBeVisible()
 })

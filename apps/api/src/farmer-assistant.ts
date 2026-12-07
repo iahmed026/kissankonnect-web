@@ -33,8 +33,42 @@ const replySchema={type:'OBJECT',required:['text'],properties:{
   listing:object(Object.keys(listingPatch.shape)),expense:object(Object.keys(expenseFields.shape)),
   estimate:object(Object.keys(estimateInput.shape)),note:nullable,
 }}
+const optionalText={type:['string','null']}
+const strictObject=(properties:Record<string,unknown>,nullable=false)=>({
+  type:nullable?['object','null']:'object',properties,required:Object.keys(properties),additionalProperties:false,
+})
+const optionalFields=(keys:string[])=>strictObject(Object.fromEntries(keys.map(key=>[key,optionalText])),true)
+const openAiSchema=strictObject({
+  text:{type:'string'},destination:optionalText,note:optionalText,
+  listing:optionalFields(Object.keys(listingPatch.shape)),expense:optionalFields(Object.keys(expenseFields.shape)),
+  estimate:optionalFields(Object.keys(estimateInput.shape)),
+})
+
+async function openAiReply(prompt:string,history:{message:string;reply:string}[],message:string,photo?:Buffer) {
+  const {OPENAI_API_KEY:key,OPENAI_ASSISTANT_MODEL:model='gpt-4.1-mini'}=process.env
+  if(!key||!model) return
+  try {
+    const response=await fetch('https://api.openai.com/v1/responses',{
+      method:'POST',signal:AbortSignal.timeout(22000),
+      headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+      body:JSON.stringify({model,instructions:prompt,store:false,max_output_tokens:1800,
+        input:[...history.flatMap(turn=>[{role:'user',content:turn.message},{role:'assistant',content:turn.reply}]),
+          {role:'user',content:[{type:'input_text',text:message},
+            ...(photo?[{type:'input_image',image_url:'data:image/jpeg;base64,'+photo.toString('base64'),detail:'auto'}]:[])]}],
+        text:{format:{type:'json_schema',name:'farmer_assistant',strict:true,schema:openAiSchema}},
+      }),
+    })
+    if(!response.ok) return
+    const result=await response.json()
+    if(result.status!=='completed') return
+    const output=result.output?.flatMap((item:{type:string;content?:{type:string;text:string}[]})=>
+      item.type==='message'?item.content??[]:[]).find((part:{type:string})=>part.type==='output_text')?.text
+    if(output) return responseShape.parse(JSON.parse(output))
+  } catch { /* The records and manual workflow remain available if OpenAI is unreachable. */ }
+}
 
 const destinationsByTopic:Partial<Record<Topic,typeof destinations[number]>>={listing:'crops',bids:'offers',agreements:'agreements'}
+const usesUrduScript=(value:string)=>/[\u0620-\u064a\u066e-\u06d3]/.test(value)
 export function redactAssistantText(value:string) {
   return value.replace(/[۰-۹٠-٩]/g,digit=>String(digit.charCodeAt(0)&15))
     .replace(/(?<!\d)(?:\d{5}-\d{7}-\d|\+?92[\s-]?3\d{2}[\s-]?\d{7}|0?3\d{2}[\s-]?\d{7}|\d{13}|\d{8})(?!\d)/g,'[redacted]')
@@ -67,7 +101,7 @@ export function farmerAssistant(account:(token:unknown)=>Promise<Actor>,cookie:s
     if(!['farmer','buyer'].includes(user.role)) throw new HttpError(403,'forbidden')
     const {rows}=await database().query(`select id,message,reply from kissan.ai_conversations where user_id=$1
       order by created_at desc,id desc limit 20`,[user.id])
-    res.set('Cache-Control','no-store').json(rows.reverse())
+    res.set('Cache-Control','no-store').json(rows.reverse().filter(turn=>user.role!=='farmer'||usesUrduScript(turn.reply)))
   })
   router.get('/assistant/expenses',async(req,res)=>{
     const user=await farmer(req.cookies[cookie])
@@ -95,7 +129,7 @@ export function farmerAssistant(account:(token:unknown)=>Promise<Actor>,cookie:s
     if(!['farmer','buyer'].includes(user.role)) throw new HttpError(403,'forbidden')
     const request=input.parse(req.body)
     if(user.role!=='farmer'&&request.photo) throw new HttpError(403,'forbidden')
-    const urdu=(request.language??user.language)==='ur'
+    const urdu=user.role==='farmer'||(request.language??user.language)==='ur'
     const clean=redactAssistantText(request.message)
     const quota=await database().query(`insert into kissan.login_limits(scope,next_attempt) values($1,now()+interval '3 seconds')
       on conflict(scope) do update set next_attempt=excluded.next_attempt
@@ -132,12 +166,13 @@ For a listing, supply a listing patch with only fields explicitly supplied or ch
 For expenses freely draft structured fields from the message, using crop wheat, rice or maize, season, category seed/fertilizer/irrigation/labour/transport/equipment/other, amount, spentOn, notes. Leave unspecified fields null. For profit calculations extract estimate inputs cost, acreage, yield, unit and optional price. Never calculate profit in the reply; the server will calculate it exactly if the inputs are complete.
 For requested delivery notes, disputes, and payment mismatch/receipt notes, return a short editable note and link to agreements; only the farmer can complete an authorized action in the normal dashboard. Never claim an action was taken or that funds moved. Do not ask for or repeat IDs other than public listing or agreement references, phone numbers, CNIC, passwords, exact addresses, or credentials.
 Topic: ${topic}. Sources: ${JSON.stringify(sources)}. ${topic==='listing'?'Existing listing draft: '+JSON.stringify(validFields(listingPatch.shape,request.draft)):''}`
-    let reply:z.infer<typeof responseShape>|undefined
-    if(key&&model&&/^[\w.-]+$/.test(model)) {
+    const history=context.rows.filter(turn=>turn.topic===topic||turn.topic===null).reverse()
+    let reply=user.role==='farmer'?await openAiReply(prompt,history,clean,photo):undefined
+    if(user.role==='buyer'&&key&&model&&/^[\w.-]+$/.test(model)) {
       const provider=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
         method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},signal:AbortSignal.timeout(22000),
         body:JSON.stringify({systemInstruction:{parts:[{text:prompt}]},
-          contents:[...context.rows.filter(turn=>turn.topic===topic||turn.topic===null).reverse()
+          contents:[...history
             .flatMap(turn=>[{role:'user',parts:[{text:turn.message}]},{role:'model',parts:[{text:turn.reply}]}]),
             {role:'user',parts:[...(photo?[{inlineData:{mimeType:'image/jpeg',data:photo.toString('base64')}}]:[]),{text:clean}]}],
           generationConfig:{responseMimeType:'application/json',responseSchema:replySchema,maxOutputTokens:1800}}),
@@ -165,12 +200,12 @@ Topic: ${topic}. Sources: ${JSON.stringify(sources)}. ${topic==='listing'?'Exist
     const unavailable=sources.some(source=>!source.available)
     const fallback=unavailable
       ? (urdu?'موجودہ معلومات دستیاب نہیں۔ آپ اپنے اعداد دے سکتے ہیں۔':'Current source data is unavailable. You can provide your own figures.')
-      : (urdu?'اے آئی جواب دستیاب نہیں۔ نیچے ایپ کے ریکارڈ یا دستی فارم استعمال کریں۔':'The AI reply is unavailable. You can use the records below or continue with the manual form.')
+      : (urdu?'زرعی معاون کا جواب دستیاب نہیں۔ آپ ریکارڈ دیکھ سکتے ہیں یا فارم خود بھر سکتے ہیں۔':'The AI reply is unavailable. You can use the records below or continue with the manual form.')
     const replyText=correction&&patch.quantity
       ? (urdu?'صرف مقدار کی تجویز تبدیل کی گئی ہے۔ فصل کے مسودے کا جائزہ لیں۔':'Only the proposed quantity was changed. Review the crop draft before applying it.')
       : suggestedLocation&&suggestedLocation!==patch.locationLabel
         ? (urdu?'فصل کے مسودے میں مقام اور دوسری تفصیلات کا جائزہ لیں۔':'Review the location and other details in the crop draft.')
-      : reply?.text??(unavailable?'':fallback)
+      : reply?.text&&(user.role!=='farmer'||usesUrduScript(reply.text))?reply.text:(unavailable?'':fallback)
     const text=redactAssistantText((unavailable ? fallback+' ' : '')+replyText).trim()
     const destination=destinationsByTopic[topic]??reply?.destination??null
     await database().query('insert into kissan.ai_conversations(user_id,message,reply,topic) values($1,$2,$3,$4)',[user.id,clean,text,topic])
