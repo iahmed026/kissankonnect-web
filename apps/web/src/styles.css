@@ -44,6 +44,10 @@ article > * { min-width: 0; overflow-wrap: anywhere; }
 
 :root[lang=ur] { font-family: 'Noto Nastaliq Urdu', system-ui, sans-serif; line-height: 2.2; }
 .location-map { height: 260px; border-radius: 8px; z-index: 0; }
+.crop-location { display: grid; gap: 8px; min-width: 0; margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.crop-location legend { padding-inline: 4px; font-weight: 650; }
+.crop-location button { justify-self: start; }
+.crop-location-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 
 .network-banner { padding: .75rem; background: #fff3ce; border-radius: 8px; color: #604311; margin-bottom: .75rem; }
 

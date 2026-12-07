@@ -136,12 +136,16 @@ try {
 
   const listing={crop:'wheat',variety:'Test Wheat',harvestDate:'2025-05-01',quantity:'120',
     unit:'maund',unitPrice:'3500',district:'Lahore',storage:'Dry sacks',packaging:'Sacks',description:'Test crop'}
-  const {data:crop}=await call('/crops',201,{cookie:farmerCookie,values:listing})
+  const location={latitude:31.51,longitude:74.31}
+  const {data:crop}=await call('/crops',201,{cookie:farmerCookie,values:{...listing,location}})
   const base='/crops/'+crop.id
   const publish=()=>call(base+'/publish',204,{cookie:farmerCookie,values:{}})
   await call(base+'/publish',409,{cookie:farmerCookie,values:{}})
   await call(base+'/draft',403,{cookie:buyerCookie})
   await call(base+'/draft',200,{cookie:farmerCookie,values:{...listing,description:'Updated test crop'}})
+  const {data:locatedDraft}=await call(base+'/draft',200,{cookie:farmerCookie})
+  assert.equal(Number(locatedDraft.latitude),location.latitude)
+  assert.equal(Number(locatedDraft.longitude),location.longitude)
   await call(base+'/photos/2',409,{cookie:farmerCookie,image:png(20)})
   assert.equal((await call(base+'/photos/1',200,{cookie:farmerCookie,image:png(40)})).data.passed,false)
   await call(base+'/photos/2',409,{cookie:farmerCookie,image:png(20)})

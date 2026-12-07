@@ -35,6 +35,8 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
   const draftKey='kk-crop-form:'+userId
   const settings = useMarketplaceSettings()
   const draftForm = useRef<HTMLFormElement>(null)
+  const [locating, setLocating] = useState(false)
+  const [locationError, setLocationError] = useState('')
   useEffect(() => {
     if (!prepared || !draftForm.current) return
     if (prepared.crop) choose(prepared.crop)
@@ -50,6 +52,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
       const field=form.elements.namedItem(name==='partialAllowed'?'partial':name)
       if(field instanceof HTMLInputElement&&field.type==='checkbox')field.checked=Boolean(value)
       else if(typeof value==='string'&&(field instanceof HTMLInputElement||field instanceof HTMLSelectElement))field.value=value
+      else if(value===null && field instanceof HTMLInputElement && ['latitude', 'longitude'].includes(name)) field.value=''
     }
   }
   useEffect(()=>{
@@ -103,6 +106,27 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
   const stage = (listing?.passed || 0) + 1
   const grain = (id: string) => grains.find(value => value[0] === id) || grains[0]
 
+  function useCurrentLocation(form: HTMLFormElement) {
+    const latitude = form.elements.namedItem('latitude')
+    const longitude = form.elements.namedItem('longitude')
+    if (!(latitude instanceof HTMLInputElement) || !(longitude instanceof HTMLInputElement)) return
+    setLocationError('')
+    if (!navigator.geolocation) {
+      setLocationError(t('GPS is unavailable. You can enter coordinates manually.', 'جی پی ایس دستیاب نہیں۔ آپ مقام کے نقاط خود درج کر سکتے ہیں۔'))
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      latitude.value = coords.latitude.toFixed(6)
+      longitude.value = coords.longitude.toFixed(6)
+      remember(form)
+      setLocating(false)
+    }, () => {
+      setLocationError(t('Could not get your location. Check browser permissions or enter coordinates manually.', 'مقام حاصل نہیں ہو سکا۔ براؤزر کی اجازت دیکھیں یا مقام کے نقاط خود درج کریں۔'))
+      setLocating(false)
+    }, { enableHighAccuracy: true, timeout: 10000 })
+  }
+
   async function submit(path: string, body: BodyInit, type: string) {
     setBusy(true)
     report('')
@@ -124,6 +148,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
           setEditing('')
           draftForm.current?.reset()
           setEstimated('')
+          setLocationError('')
           try{sessionStorage.removeItem(draftKey)}catch{/* Storage may be unavailable. */}
         }
         if (typeof data.passed === 'boolean') {
@@ -138,8 +163,20 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (locating || busy) return
     const values = new FormData(event.currentTarget)
-    const parsed = cropDraft.safeParse({ ...Object.fromEntries(values), crop, partialAllowed: values.has('partial') })
+    const latitude = String(values.get('latitude') ?? '').trim()
+    const longitude = String(values.get('longitude') ?? '').trim()
+    const location = latitude || longitude ? {
+      latitude: latitude === '' ? undefined : Number(latitude),
+      longitude: longitude === '' ? undefined : Number(longitude),
+    } : null
+    const parsed = cropDraft.safeParse({ ...Object.fromEntries(values), crop, location, partialAllowed: values.has('partial') })
+    if (!parsed.success && parsed.error.issues.some(issue => issue.path[0] === 'location')) {
+      setLocationError(t('Enter both valid coordinates or leave both blank.', 'دونوں درست نقاط درج کریں یا دونوں خالی چھوڑ دیں۔'))
+      return
+    }
+    setLocationError('')
     if (!parsed.success) { report(t('Check the crop details and numeric fields.', 'فصل اور اعداد کی تفصیلات چیک کریں۔')); return }
     if(editing&& !window.confirm(t('Save changes and restart the three required visual checks?',
       'تبدیلیاں محفوظ کر کے تینوں تصویری جانچ دوبارہ شروع کریں؟')))return
@@ -147,6 +184,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
   }
 
   async function edit(id:string){
+    if (locating) return
     try{
       const response=await fetch('/api/crops/'+id+'/draft')
       if(!response.ok)throw new Error()
@@ -154,6 +192,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
       if(draftForm.current){
         recover(draftForm.current,data)
         setEditing(id)
+        setLocationError('')
         onEdit()
       }
     }catch{report(t('Could not open this draft.','یہ مسودہ نہیں کھل سکا۔'))}
@@ -174,14 +213,28 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
           }}>
           <img alt="" src={'/art/' + id + '.webp'} />{t(en, ur)}
         </button>)}</div>
-        {fields.map(([key, en, ur]) => <label key={key}>{t(en, ur)}<input required name={key}
-          type={key === 'harvestDate' ? 'date' : 'text'} inputMode={['quantity','unitPrice'].includes(key) ? 'decimal' : undefined} /></label>)}
+        {fields.map(([key, en, ur]) => <div key={key}>
+          <label>{t(en, ur)}<input required name={key}
+            type={key === 'harvestDate' ? 'date' : 'text'} inputMode={['quantity','unitPrice'].includes(key) ? 'decimal' : undefined} /></label>
+          {key === 'district' && <fieldset className="crop-location">
+            <legend>{t('Crop GPS location (optional)', 'فصل کا جی پی ایس مقام (اختیاری)')}</legend>
+            <button type="button" className="secondary" disabled={locating || busy} onClick={event => {
+              if (event.currentTarget.form) useCurrentLocation(event.currentTarget.form)
+            }}>{locating ? t('Getting location…', 'مقام حاصل ہو رہا ہے…') : t('Use my current location', 'میرا موجودہ مقام استعمال کریں')}</button>
+            <div className="crop-location-coordinates">
+              <label>{t('Latitude', 'عرض بلد')}<input name="latitude" type="number" step="any" min="-90" max="90" readOnly={locating} dir="ltr" /></label>
+              <label>{t('Longitude', 'طول بلد')}<input name="longitude" type="number" step="any" min="-180" max="180" readOnly={locating} dir="ltr" /></label>
+            </div>
+            {locationError && <p role="status">{locationError}</p>}
+          </fieldset>}
+        </div>)}
         <label>{t('Unit', 'اکائی')}<select name="unit"><option value="maund">{t('Maund (40 kg)', 'من (۴۰ کلو)')}</option>
           <option value="kg">{t('Kilogram', 'کلوگرام')}</option></select></label>
         <label className="terms"><input type="checkbox" name="partial" defaultChecked />{t('Allow partial purchases', 'جزوی خریداری کی اجازت')}</label>
         {estimated && <p>{t('Expected total', 'متوقع کل رقم')} · PKR {estimated}</p>}
-        <button disabled={busy}>{t('Save draft', 'مسودہ محفوظ کریں')}</button>
-        {editing && <button type="button" className="secondary" onClick={()=>{
+        <button disabled={busy || locating}>{t('Save draft', 'مسودہ محفوظ کریں')}</button>
+        {editing && <button type="button" className="secondary" disabled={locating} onClick={()=>{
+          setLocationError('')
           setEditing('');setEstimated('');draftForm.current?.reset()
           if(draftForm.current){
             try{const saved=sessionStorage.getItem(draftKey);if(saved)recover(draftForm.current,JSON.parse(saved))}
