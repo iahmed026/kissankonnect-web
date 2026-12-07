@@ -398,6 +398,7 @@ function App() {
     } catch (error) { setFeedback((error as Error).message) }
   }
   async function signOut() {
+    if (!window.confirm(t('Are you sure you want to sign out?', 'کیا آپ واقعی لاگ آؤٹ کرنا چاہتے ہیں؟'))) return
     try {
       await api('/auth/logout', {})
       cache.setQueryData(['session'], null)
