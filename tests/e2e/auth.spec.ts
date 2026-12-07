@@ -1,5 +1,40 @@
 import { expect, test } from '@playwright/test'
 
+test('sign-out warning lets the user stay or end the session', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/auth/logout') {
+      requests++
+      return route.fulfill({ status: 204 })
+    }
+    const json = path === '/api/auth/session' ? { id: 'signout-test', name: 'Test Farmer', role: 'farmer', language: 'en' } :
+      path === '/api/dashboard' ? { metrics: {}, recent: [] } :
+        path === '/api/marketplace/settings' ? { supported_crops: ['wheat'] } : []
+    return route.fulfill({ json })
+  })
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 850 })
+    await page.goto('/farmer')
+    if (width === 390) await page.getByRole('button', { name: 'Open menu' }).click()
+    const trigger = page.getByRole('button', { name: 'Sign out', exact: true })
+    const warning = page.getByRole('dialog', { name: 'Sign out of KissanKonnect?' })
+    const previousRequests = requests
+    await trigger.click()
+    await expect(warning).toBeVisible()
+    expect(requests).toBe(previousRequests)
+    await warning.getByRole('button', { name: 'Stay on page' }).click()
+    await expect(warning).toBeHidden()
+    await expect(page).toHaveURL(/\/farmer$/)
+    expect(requests).toBe(previousRequests)
+
+    await trigger.click()
+    await warning.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect(page).toHaveURL(/\/login$/)
+    expect(requests).toBe(previousRequests + 1)
+  }
+})
+
 test('English and Urdu login render in a narrow browser', async ({ page }) => {
   await page.route('**/api/auth/session', route => route.fulfill({
     status: 401, json: { error: 'session_required' },
