@@ -14,7 +14,7 @@ test('a farmer can capture GPS coordinates and adjust them before saving a crop'
   })
   await page.goto('/farmer#crops')
   const form = page.locator('#crops form')
-  await expect(form.getByLabel('District', { exact: true })).toHaveCount(1)
+  await expect(form.getByLabel('District', { exact: true })).toHaveCount(0)
   await form.getByRole('button', { name: 'Use my current location' }).click()
   await expect(form.getByLabel('Latitude')).toHaveValue('31.510000')
   await expect(form.getByLabel('Longitude')).toHaveValue('74.310000')
@@ -24,14 +24,14 @@ test('a farmer can capture GPS coordinates and adjust them before saving a crop'
   await form.getByLabel('Harvest date').fill('2025-05-01')
   await form.getByLabel('Quantity').fill('120')
   await form.getByLabel('Price per unit (PKR)').fill('3500')
-  await form.getByLabel('District').fill('Lahore')
   await form.getByLabel('Storage conditions').fill('Dry sacks')
   await form.getByLabel('Packaging').fill('Sacks')
   await form.getByLabel('Description').fill('Test crop')
   const request = page.waitForRequest(req => req.url().endsWith('/api/crops') && req.method() === 'POST')
   await form.getByRole('button', { name: 'Save draft' }).click()
-  expect((await request).postDataJSON()).toMatchObject({
-    district: 'Lahore',
+  const payload = (await request).postDataJSON()
+  expect(payload).not.toHaveProperty('district')
+  expect(payload).toMatchObject({
     location: { latitude: 31.51, longitude: 74.32 },
   })
 })

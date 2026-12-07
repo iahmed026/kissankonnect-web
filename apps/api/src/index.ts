@@ -10,6 +10,7 @@ import { evidence } from './inspection-photos.js'
 import { accounts } from './accounts.js'
 import { documents, retryAgreementPdf } from './documents.js'
 import { communication } from './communication.js'
+import { farmerAssistant } from './farmer-assistant.js'
 import { feedbackRoutes } from './feedback.js'
 import { agreements } from './agreements.js'
 import { dispatchInspections, inspections } from './inspections.js'
@@ -42,6 +43,7 @@ app.use('/api', (req, res, next) => {
 })
 
 app.use('/api/auth/register', express.json({ limit: '9mb' }))
+app.use('/api/assistant', express.json({ limit: '5mb' }))
 app.use(express.json({ limit: '96kb' }))
 
 app.get('/api/health', async (_req, res) => {
@@ -188,6 +190,7 @@ app.use('/api', catalog(account, cookieName))
 app.use('/api', accounts(account, cookieName))
 app.use('/api', offers(account, cookieName))
 app.use('/api', communication(account, cookieName))
+app.use('/api', farmerAssistant(account, cookieName))
 app.use('/api', agreements(account, cookieName))
 app.use('/api', documents(account, cookieName))
 app.use('/api', feedbackRoutes(account, cookieName))

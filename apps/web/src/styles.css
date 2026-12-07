@@ -33,7 +33,17 @@ time { color: #426355; }
 .grain img { width: min(72px, 100%); height: 55px; object-fit: contain; }
 .stage-photo { max-width: min(100%, 340px); max-height: 250px; object-fit: contain; border-radius: 8px; }
 textarea { min-width: 0; min-height: 88px; border: 1px solid #aabeb0; border-radius: 8px; padding: 7px 11px; }
-.assistant { position: fixed; inset-block-start: 65px; inset-inline-end: max(12px, 5vw); z-index: 10; width: min(420px, calc(100% - 24px)); max-height: calc(100dvh - 82px); overflow: auto; box-shadow: 0 12px 52px #173e2d44; }
+.assistant { position: fixed; inset-block-start: 65px; inset-inline-end: max(12px, 5vw); z-index: 40; width: min(480px, calc(100% - 24px)); max-height: calc(100dvh - 82px); overflow: auto; box-shadow: 0 12px 52px #173e2d44; }
+.assistant-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.assistant-turns { margin-block: 12px; max-height: 36dvh; overflow: auto; }
+.assistant-turn { display: grid; gap: 6px; padding-block: 10px; border-bottom: 1px solid var(--line); }
+.assistant-turn .secondary { justify-self: start; }
+.assistant-question { background: #ecf4e8; border-radius: 8px; padding: 8px 10px; }
+.assistant-source { margin-block: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.assistant-source summary { min-height: 44px; }
+.assistant-source dl { padding-block: 6px; border-top: 1px solid var(--line); }
+.assistant-source dl > div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; padding-block: 3px; }
+.assistant-source dd { margin: 0; overflow-wrap: anywhere; }
 details summary { cursor: pointer; font-weight: 650; padding-block: .5rem; }
 article > * { min-width: 0; overflow-wrap: anywhere; }
 .document-link { display: inline-block; text-decoration: underline; padding-block: .5rem; }
@@ -364,7 +374,7 @@ body { min-width: 0; font-size: 15px; }
   .dashboard-panels p, .dashboard-row { font-size: 13px; }
   .dashboard-row small { font-size: 11px; }
   .dashboard-row-link { display: inline-flex; min-height: 44px; align-items: center; font-size: 12px; }
-  .assistant { inset-block-start: 62px; max-height: calc(100dvh - 74px); }
+  .assistant { inset: 0; width: 100%; max-height: 100dvh; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
 }
 @media (max-width: 650px) {
   .hero-symbol { display: none; }

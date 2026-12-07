@@ -157,7 +157,7 @@ export function Dashboard({ role, t, overview, failed, messages, voiceHelp }: {
           {item.quantity && <span className="dashboard-row-icon" aria-hidden="true">🌾</span>}
           <div>
             <strong>{cropNames[item.title] ? t(...cropNames[item.title]) : item.title.replaceAll('_', ' ')}</strong>
-            <small>{item.quantity ? [`${Number(item.quantity)} ${item.unit}`, `Rs ${Number(item.price).toLocaleString('en-PK')}/${item.unit}`, item.district].join(' · ') : item.detail?.replaceAll('_', ' ')}</small>
+            <small>{item.quantity ? [`${Number(item.quantity)} ${item.unit}`, `Rs ${Number(item.price).toLocaleString('en-PK')}/${item.unit}`, item.district].filter(Boolean).join(' · ') : item.detail?.replaceAll('_', ' ')}</small>
           </div>
           <Link className="dashboard-row-link" to={role === 'farmer' ? '#my-crops' : '#' + info.to}>{t('View', 'دیکھیں')}</Link>
         </article>)}
