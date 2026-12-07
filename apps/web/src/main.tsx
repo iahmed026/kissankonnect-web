@@ -136,7 +136,6 @@ function App() {
   const [prepared, setPrepared] = useState<Prepared | null>(null)
   const [feedback, setFeedback] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [profilePhoto, setProfilePhoto] = useState<File | null>(null)
   const [qualificationPhoto, setQualificationPhoto] = useState<File | null>(null)
   const [registrationStep, setRegistrationStep] = useState(0)
   const [registeringRole, setRegisteringRole] = useState('farmer')
@@ -190,7 +189,6 @@ function App() {
       setFeedback('')
       setRegistrationStep(0)
       setShowPassword(false)
-      setProfilePhoto(null)
       setQualificationPhoto(null)
       reset()
     }
@@ -221,9 +219,9 @@ function App() {
         setFeedback('')
         try {
           if (signup) {
-            const [profile, qualification] = await Promise.all([encodePhoto(profilePhoto), encodePhoto(registeringRole === 'inspector' ? qualificationPhoto : null)])
+            const qualification = await encodePhoto(registeringRole === 'inspector' ? qualificationPhoto : null)
             const result = await api<{ status: string }>('/auth/register', {
-              profilePhoto:profile,qualificationPhoto:qualification,
+              qualificationPhoto: qualification,
               ...values, local: values.cityChoice === otherLocality ? values.local : values.cityChoice, role: registeringRole, language, terms: Boolean(values.terms),
               details: registeringRole === 'inspector' ? {
                 qualifications: values.qualifications, experience: values.experience,
@@ -232,7 +230,6 @@ function App() {
             })
             reset()
             setRegistrationStep(0)
-            setProfilePhoto(null)
             setQualificationPhoto(null)
             setFeedback(result.status === 'pending' ? 'inspector_pending' : 'registration_done')
             navigate('/login', { replace: true })
@@ -266,9 +263,6 @@ function App() {
           ['qualifications', 'Qualifications', 'تعلیمی قابلیت'], ['experience', 'Inspection experience', 'معائنہ کا تجربہ'],
           ['radius', 'Service radius (km)', 'خدمت کا دائرہ (کلومیٹر)'],
         ].map(([key, en, ur]) => <label key={key}>{t(en, ur)}<input required type={key === 'radius' ? 'number' : 'text'} {...register(key)} /></label>))}
-        {signup && <label className="auth-full">{t('Profile photograph', 'پروفائل کی تصویر')}
-          <input type="file" accept="image/jpeg,image/png" onChange={event=>setProfilePhoto(event.target.files?.[0]??null)}/>
-        </label>}
         {signup && registeringRole === 'inspector' && <label className="auth-full">{t('Photograph of qualification document', 'تعلیمی سند کی تصویر')}
           <input type="file" required accept="image/jpeg,image/png" onChange={event=>setQualificationPhoto(event.target.files?.[0]??null)}/>
         </label>}
