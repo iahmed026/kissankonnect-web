@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { crc32, deflateSync } from 'node:zlib'
 import sharp from 'sharp'
 import { PGlite } from '@electric-sql/pglite'
@@ -38,7 +38,7 @@ const availablePort = async () => {
   return port
 }
 const database = new PGlite()
-const socket = new PGLiteSocketServer({ db: database, port: await availablePort(), host: '127.0.0.1' })
+const socket = new PGLiteSocketServer({ db: database, port: await availablePort(), host: '127.0.0.1', maxConnections: 5 })
 let processApi
 let output = ''
 try {
@@ -192,28 +192,91 @@ try {
   const {data:offer}=await call('/offers',201,{cookie:buyerCookie,values:{listingId:crop.id,quantity:'20',unitPrice:'3400'}})
   await call('/offers/'+offer.id,204,{cookie:farmerCookie,values:{action:'counter',revision:1,quantity:'20',unitPrice:'3450'}})
   await call('/offers/'+offer.id,409,{cookie:buyerCookie,values:{action:'accept',revision:1}})
-  await call('/offers/'+offer.id,204,{cookie:buyerCookie,values:{action:'accept',revision:2}})
-  const {data:[draft]}=await call('/agreements',200,{cookie:buyerCookie})
-  const address={destination:'Test delivery city',deadline:'2027-03-20',responsibility:'Buyer collects',
-    method:'Cash on delivery',quality:'Per inspection report',cancellation:'By mutual agreement',resolution:'Resolve directly',
-    quantityTolerance:'Weigh at the collection site',packaging:'40 kg sacks',inspection:'Inspect before loading',
-    transportCosts:'Buyer pays freight and assumes risk at pickup',deliveryExceptions:'Call to reschedule if access is blocked',
-    paymentSchedule:'Full payment at pickup',additionalConditions:'Bring weighing slip'}
-  assert.equal(draft.document.templateVersion,'4.0')
-  const acceptance='/agreements/'+draft.id+'/accept'
-  await call(acceptance,204,{cookie:buyerCookie,values:{...buyer,password:pin,accepted:true,delivery:address}})
-  const {data:[review]}=await call('/agreements',200,{cookie:farmerCookie})
-  assert.deepEqual(review.document.delivery,address)
-  await call(acceptance,204,{cookie:farmerCookie,values:{...farmer,password:pin,accepted:true,hash:review.document_hash}})
+  await Promise.all([1,2].map(()=>call('/offers/'+offer.id,204,{cookie:buyerCookie,values:{action:'accept',revision:2}})))
+  const {data:drafts}=await call('/agreements',200,{cookie:buyerCookie})
+  assert.equal(drafts.length,1)
+  const [draft]=drafts
+  const address={option:'farm_pickup',address:'Test farm pickup',expectedDate:'2027-03-20',quality:'Agreed Grade 1',
+    transport:'0',advance:'1000',paymentMethod:'Bank transfer',paymentDeadline:'2027-03-20'}
+  assert.equal(draft.document.templateVersion,'managed-v1')
+  assert.equal(draft.document.farmerRecord.cnic,farmer.cnic)
+  assert.equal((await call('/agreements',200,{cookie:officerCookie})).data.length,0)
+  const agreement='/agreements/'+draft.id
+  const details=async cookie=>(await call('/agreements',200,{cookie})).data[0]
+  await call(agreement+'/versions',201,{cookie:buyerCookie,values:{baseVersion:0,terms:address}})
+  const sign=(cookie,identity,v,status)=>call(agreement+'/consent',status,{cookie,values:{
+    ...identity,password:pin,accepted:true,hash:v.hash,version:v.version,
+  }})
+  const first=(await details(buyerCookie)).versions[0]
+  assert.equal(first.terms.payer,'buyer')
+  assert.equal(first.terms.arranger,'buyer')
+  await sign(officerCookie,officer,first,404)
+  await sign(buyerCookie,buyer,first,204)
+  await sign(buyerCookie,buyer,first,204)
+  assert.equal((await details(farmerCookie)).active_version,null)
+  await sign(farmerCookie,farmer,first,200)
+  const amendment={...address,option:'farmer_delivery',address:'Buyer warehouse',arranger:'farmer',payer:'shared',
+    transport:'300',farmerShare:'100',buyerShare:'200'}
+  await call(agreement+'/versions',400,{cookie:farmerCookie,values:{baseVersion:1,terms:{...amendment,buyerShare:'50'}}})
+  await call(agreement+'/versions',201,{cookie:farmerCookie,values:{baseVersion:1,terms:amendment}})
+  assert.equal((await details(buyerCookie)).active_version,1)
+  await sign(buyerCookie,buyer,first,409)
+  const second=(await details(buyerCookie)).versions[0]
+  await sign(farmerCookie,farmer,second,204)
+  await sign(buyerCookie,buyer,second,200)
   await call('/offers/'+offer.id,409,{cookie:farmerCookie,values:{action:'cancel',revision:3}})
-  const {data:[active]}=await call('/agreements',200,{cookie:buyerCookie})
-  assert.equal(active.document_hash,review.document_hash)
-  const order='/orders/'+active.order_id+'/action'
-  await call(order,409,{cookie:buyerCookie,values:{action:'payment_received',confirmed:true}})
-  await call(order,204,{cookie:buyerCookie,values:{action:'buyer_confirmed',confirmed:true}})
-  await call(order,204,{cookie:farmerCookie,values:{action:'payment_received',confirmed:true}})
-  await call(order,409,{cookie:farmerCookie,values:{action:'payment_received',confirmed:true}})
-  const {data:[completed]}=await call('/agreements',200,{cookie:adminCookie})
+  const active=await details(buyerCookie)
+  assert.equal(active.active_version,2)
+  const {rows:[tokenRow]}=await database.query('select verification_id from kissan.agreement_versions where agreement_id=$1 and version=1',[draft.id])
+  const {data:verification}=await call('/agreement-verification/'+tokenRow.verification_id,200,{})
+  assert.deepEqual(Object.keys(verification).sort(),['issued_at','reference','status','superseded','version'])
+  assert.equal(verification.superseded,true)
+  await call('/orders/'+active.order_id+'/action',404,{cookie:buyerCookie,values:{action:'buyer_confirmed',confirmed:true}})
+  const action=(cookie,detail,key=randomUUID(),status=204)=>call(agreement+'/actions',status,{cookie,values:{key,version:2,action:detail}})
+  const at='2027-03-20T07:00:00.000Z'
+  const shipment1=randomUUID(), shipment2=randomUUID(), receipt1=randomUUID(), payment=randomUUID()
+  await action(buyerCookie,{kind:'shipment',at,quantity:'10'},randomUUID(),403)
+  await action(farmerCookie,{kind:'shipment',at,quantity:'10'},shipment1)
+  const receipt={kind:'receipt',shipmentId:shipment1,at,quantity:'10',matches:true,condition:'Good'}
+  await action(buyerCookie,receipt,receipt1)
+  await action(buyerCookie,receipt,receipt1)
+  await action(buyerCookie,receipt,randomUUID(),409)
+  for(const cookie of [farmerCookie,buyerCookie]){
+    const notes=(await call('/notifications',200,{cookie})).data.filter(n=>n.category==='shipment_received')
+    assert.equal(notes.length,1)
+    assert.match(notes[0].body,/10\.000/)
+  }
+  await call('/agreement-actions/'+receipt1+'/evidence',201,{cookie:buyerCookie,image:png(42)})
+  const {data:[receiptEvidence]}=await call('/agreement-actions/'+receipt1+'/evidence',200,{cookie:farmerCookie})
+  assert.equal((await fetch(origin+'/api/agreement-evidence/'+receiptEvidence.id,{headers:{Cookie:officerCookie}})).status,404)
+  await action(farmerCookie,{kind:'shipment',at,quantity:'10'},shipment2)
+  await action(buyerCookie,{...receipt,shipmentId:shipment2})
+  for(const cookie of [farmerCookie,buyerCookie]){
+    const notes=(await call('/notifications',200,{cookie})).data.filter(n=>n.category==='shipment_received')
+    assert.equal(notes.length,2)
+  }
+  await action(buyerCookie,{kind:'payment',at,amount:'69000',method:'Bank transfer'},payment)
+  const outcome={kind:'outcome',quantity:'20',condition:'Good',obligationsResolved:true}
+  await action(farmerCookie,outcome)
+  await action(buyerCookie,outcome)
+  assert.notEqual((await details(farmerCookie)).order_status,'completed')
+  await call('/disputes',201,{cookie:buyerCookie,values:{kind:'order',referenceId:active.order_id,
+    category:'delivery_problem',description:'Test open delivery dispute.'}})
+  await call('/disputes',201,{cookie:farmerCookie,values:{kind:'order',referenceId:active.order_id,
+    category:'other',description:'Second dispute for mutual resolution.'}})
+  await action(farmerCookie,{kind:'payment_review',paymentId:payment,received:'69000',mismatch:false})
+  assert.notEqual((await details(farmerCookie)).order_status,'completed')
+  const openDisputes=(await details(farmerCookie)).disputes
+  const mutual=openDisputes.find(d=>d.description.startsWith('Second'))
+  const resolution={kind:'dispute_resolution',disputeId:mutual.id,resolution:'Both parties reviewed the dispatch record.'}
+  await action(farmerCookie,resolution)
+  assert.equal((await details(buyerCookie)).disputes.find(d=>d.id===mutual.id).status,'open')
+  await action(buyerCookie,resolution)
+  assert.equal((await details(farmerCookie)).disputes.find(d=>d.id===mutual.id).status,'resolved')
+  const orderDispute=openDisputes.find(d=>d.id!==mutual.id)
+  await call('/disputes/'+orderDispute.id,204,{cookie:adminCookie,values:{status:'resolved',response:'Delivery dispute resolved.'}})
+  const completed=await details(farmerCookie)
+  assert.equal(completed.order_status,'completed')
   assert.equal(completed.receipt.total,'69000.00')
   await call('/reviews/order/'+active.order_id,201,{cookie:buyerCookie,values:{
     scores:{communication:4,overall:5,quality:4,accuracy:5,delivery:5},feedback:'Test feedback',
@@ -225,14 +288,39 @@ try {
   assert.equal(Number(stock.sold),20)
   assert.equal(Number(stock.reserved),0)
   assert.equal(Number(stock.available),100)
+  const {data:pickupOffer}=await call('/offers',201,{cookie:buyerCookie,values:{listingId:crop.id,quantity:'4',unitPrice:'3400'}})
+  await call('/offers/'+pickupOffer.id,204,{cookie:farmerCookie,values:{action:'accept',revision:1}})
+  const pickup=await details(buyerCookie)
+  const pickupPath='/agreements/'+pickup.id
+  await call(pickupPath+'/versions',201,{cookie:buyerCookie,values:{baseVersion:0,terms:address}})
+  const pickupVersion=(await details(buyerCookie)).versions[0]
+  for(const [cookie,identity,status] of [[farmerCookie,farmer,204],[buyerCookie,buyer,200]]) {
+    await call(pickupPath+'/consent',status,{cookie,values:{...identity,password:pin,accepted:true,
+      version:1,hash:pickupVersion.hash}})
+  }
+  const pickupAction=(cookie,action,key=randomUUID(),status=204)=>call(pickupPath+'/actions',status,{cookie,values:{key,version:1,action}})
+  const handover=randomUUID()
+  await pickupAction(farmerCookie,{kind:'shipment',at,quantity:'4'},handover)
+  await pickupAction(buyerCookie,{kind:'receipt',shipmentId:handover,at,quantity:'3',condition:'Damaged',matches:false},randomUUID(),409)
+  await pickupAction(buyerCookie,{kind:'receipt',shipmentId:handover,at,quantity:'3',condition:'Damaged',
+    matches:false,discrepancy:'One unit missing and sack damaged'})
+  await pickupAction(farmerCookie,{kind:'outcome',quantity:'3',condition:'Damaged',obligationsResolved:true},randomUUID(),409)
+  const cancel={kind:'cancellation',obligations:'Return the received crop to the farmer. No cash transferred.'}
+  await pickupAction(buyerCookie,cancel)
+  assert.equal((await details(farmerCookie)).status,'active')
+  await pickupAction(farmerCookie,cancel)
+  assert.equal((await details(buyerCookie)).status,'cancelled')
+  const {rows:[cancelledToken]}=await database.query('select verification_id from kissan.agreement_versions where agreement_id=$1',[pickup.id])
+  const {data:cancelledVerification}=await call('/agreement-verification/'+cancelledToken.verification_id,200,{})
+  assert.equal(cancelledVerification.status,'cancelled')
   await call('/messages/'+offer.id,404,{cookie:officerCookie})
   await call('/messages/'+offer.id,201,{cookie:buyerCookie,values:{body:'Where is the delivery pickup?'}})
   assert.equal((await call('/messages/'+offer.id,200,{cookie:farmerCookie})).data.length,1)
   await call('/disputes',201,{cookie:farmerCookie,values:{
     kind:'inspection',referenceId:inspection.id,category:'other',description:'Fixture dispute for review.',
   }})
-  assert.equal((await call('/disputes',200,{cookie:buyerCookie})).data.length,0)
-  const {data:[complaint]}=await call('/disputes',200,{cookie:adminCookie})
+  assert.equal((await call('/disputes',200,{cookie:buyerCookie})).data.filter(d=>d.inspection_reference).length,0)
+  const complaint=(await call('/disputes',200,{cookie:adminCookie})).data.find(d=>d.inspection_reference)
   await call('/disputes/'+complaint.id+'/evidence',201,{cookie:farmerCookie,image:png(120)})
   const {data:[evidence]}=await call('/disputes/'+complaint.id+'/evidence',200,{cookie:adminCookie})
   const hiddenEvidence=await fetch(origin+'/api/dispute-evidence/'+evidence.id,{headers:{Cookie:buyerCookie}})
@@ -247,13 +335,10 @@ try {
     decision:'approved',manuallyReviewed:true,note:'Account manually reviewed for test fixture.',
   }})
   const reset={token,password:'0Harvest!29',confirm:'0Harvest!29'}
-  await call('/auth/reset',204,{values:reset})
-  await call('/auth/reset',409,{values:reset})
-  await call('/auth/session',401,{cookie:farmerCookie})
   if(process.env.KK_TEST_PDF==='1'){
     const paths=[['agreement',active.id],['receipt',active.order_id],['inspection',inspection.id]]
     for(const [kind,id] of paths){
-      const url=origin+'/api/documents/'+kind+'/'+id
+      const url=origin+(kind==='agreement'?'/api/agreement-versions/'+id+'/2/pdf':'/api/documents/'+kind+'/'+id)
       const forbidden=await fetch(url,{headers:{Cookie:officerCookie}})
       assert.equal(forbidden.status,kind==='inspection'?200:404)
       const result=await fetch(url,{headers:{Cookie:buyerCookie},signal:AbortSignal.timeout(30000)})
@@ -261,12 +346,15 @@ try {
       assert.match(result.headers.get('content-type'),/^application\/pdf/)
       const bytes=Buffer.from(await result.arrayBuffer())
       assert.equal(bytes.subarray(0,4).toString(),'%PDF')
-      const cached=await fetch(url,{headers:{Cookie:buyerCookie}})
+      const cached=await fetch(url,{headers:{Cookie:kind==='agreement'?farmerCookie:buyerCookie}})
       assert.deepEqual(Buffer.from(await cached.arrayBuffer()),bytes)
       if(process.env.KK_TEST_PDF_DIR) await writeFile(process.env.KK_TEST_PDF_DIR+'/'+kind+'.pdf',bytes)
     }
     console.log('Authorized agreement, receipt and inspection PDF rendering and cache passed (Storage mocked).')
   }
+  await call('/auth/reset',204,{values:reset})
+  await call('/auth/reset',409,{values:reset})
+  await call('/auth/session',401,{cookie:farmerCookie})
   await call('/auth/logout',204,{cookie:buyerCookie,values:{}})
   await call('/auth/session',401,{cookie:buyerCookie})
   console.log('Offer countering, stock reservation, two-party agreement and payment, receipt, ratings, private messaging, dispute resolution and single-use recovery passed.')

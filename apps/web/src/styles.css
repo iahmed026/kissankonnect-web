@@ -37,6 +37,14 @@ textarea { min-width: 0; min-height: 88px; border: 1px solid #aabeb0; border-rad
 details summary { cursor: pointer; font-weight: 650; padding-block: .5rem; }
 article > * { min-width: 0; overflow-wrap: anywhere; }
 .document-link { display: inline-block; text-decoration: underline; padding-block: .5rem; }
+.managed-agreement { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.managed-agreement summary { min-height: 44px; padding-block: 10px; overflow-wrap: anywhere; }
+.managed-agreement summary small { display: block; margin-block-start: 4px; color: var(--muted); }
+.managed-agreement ul { list-style: disc; padding-inline-start: 22px; }
+.managed-agreement li { margin-block: 6px; }
+.managed-agreement dl > div { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.managed-agreement dd { margin: 0; overflow-wrap: anywhere; }
+.managed-agreement section > p, .managed-agreement details > p { margin-block: 6px; }
 
 .evidence-grid img { border-radius: 6px; width: 100%; aspect-ratio: 4/3; object-fit: cover; }
 

@@ -3,6 +3,9 @@ import { agreementPlatformTerms, agreementTemplateVersion, agreementTermLabels }
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Rate, ReportIssue } from './Feedback'
+import { ManagedAgreement } from './AgreementFulfillment'
+import type { ManagedItem } from './AgreementFulfillment'
+import { managedAgreementTemplate } from '../../../packages/shared/agreement-fulfillment.js'
 import type { FormEvent } from 'react'
 
 type Translate = (english: string, urdu: string) => string
@@ -61,14 +64,14 @@ function Sign({ item, t, pending, post }: {
   </form>
 }
 
-export function Agreements({ t, userId }: { t: Translate; userId: string }) {
+export function Agreements({ t, userId, role }: { t: Translate; userId: string; role: string }) {
   const [feedback,setFeedback] = useState('')
   const [pending,setPending] = useState(false)
   const query = useQuery({ queryKey: ['agreements',userId], refetchInterval: 8000,
     queryFn: async () => {
       const response = await fetch('/api/agreements')
       if (!response.ok) throw new Error()
-      return await response.json() as Agreement[]
+      return await response.json() as (Agreement & ManagedItem)[]
     },
   })
   async function post(path: string, input: unknown) {
@@ -96,13 +99,14 @@ export function Agreements({ t, userId }: { t: Translate; userId: string }) {
     if (window.confirm(label + '?')) void post('/orders/' + item.order_id + '/action', { action, confirmed: true })
   }
   return <section className="panel" id="agreements">
-    <h2>{t('Agreements, orders and receipts', 'معاہدے، آرڈرز اور رسیدیں')}</h2>
+    <h2>{role==='farmer'?t('My Agreements','میرے معاہدے'):t('Purchase Agreements','خریداری کے معاہدے')}</h2>
     {query.isPending && <p>{t('Loading agreements…', 'معاہدے لوڈ ہو رہے ہیں…')}</p>}
     {query.isError && <button onClick={() => void query.refetch()}>{t('Retry loading agreements', 'معاہدے دوبارہ لوڈ کریں')}</button>}
     {query.data?.length === 0 && <p>{t('No purchase agreements yet.', 'ابھی کوئی خریداری معاہدہ نہیں۔')}</p>}
     {feedback && <p role="status">{feedback}</p>}
     {query.data?.map(item => {
       const doc = item.document
+      if (doc.templateVersion === managedAgreementTemplate) return <ManagedAgreement key={item.id} item={item} t={t} post={post} pending={pending}/>
       const canDeliver = item.is_buyer || item.is_farmer
       return <article key={item.id}>
         <details>

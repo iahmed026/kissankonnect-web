@@ -1,6 +1,7 @@
 import express from 'express'
 import { z } from 'zod'
 import { database, HttpError, transaction } from './database.js'
+import { recheckManagedOrder } from './managed-agreements.js'
 
 type Actor = { id: string; role: string }
 const star = z.number().int().min(1).max(5)
@@ -19,7 +20,10 @@ export function feedbackRoutes(account: (token: unknown) => Promise<Actor>, cook
        from kissan.disputes d left join kissan.orders o on o.id=d.order_id
        left join kissan.inspection_requests i on i.id=d.inspection_id
        left join lateral (select response from kissan.dispute_updates where dispute_id=d.id order by created_at desc limit 1) u on true
-       where d.reporter_id=$1 or $2='admin' order by d.created_at desc limit 50`, [user.id,user.role])
+       left join kissan.purchase_agreements g on g.id=o.agreement_id
+       left join kissan.offers offer on offer.id=g.offer_id left join kissan.crop_listings listing on listing.id=offer.listing_id
+       where d.reporter_id=$1 or $2='admin' or offer.buyer_id=$1 or listing.farmer_id=$1
+       order by d.created_at desc limit 50`, [user.id,user.role])
     res.json(rows)
   })
   router.post('/disputes', async (req, res) => {
@@ -29,6 +33,10 @@ export function feedbackRoutes(account: (token: unknown) => Promise<Actor>, cook
       description: z.string().trim().min(5).max(3000),
     }).parse(req.body)
     await transaction(async client => {
+      if (input.kind === 'order') {
+        const order = await client.query("select id from kissan.orders where id=$1 and status<>'completed' for update",[input.referenceId])
+        if (!order.rowCount) throw new HttpError(409,'order_changed')
+      }
       const result = input.kind === 'order' ? await client.query(
         `insert into kissan.disputes(order_id,reporter_id,category,description)
          select r.id,$2,$3,$4 from kissan.orders r join kissan.purchase_agreements g on g.id=r.agreement_id
@@ -51,12 +59,14 @@ export function feedbackRoutes(account: (token: unknown) => Promise<Actor>, cook
     const id = z.uuid().parse(req.params.id)
     const { status, response } = z.object({ status: states, response: z.string().trim().min(5).max(3000) }).parse(req.body)
     await transaction(async client => {
+      await client.query('select o.id from kissan.orders o join kissan.disputes d on d.order_id=o.id where d.id=$1 for update of o',[id])
       const { rows: [item] } = await client.query(
-        "update kissan.disputes set status=$2 where id=$1 and status<>'closed' returning reporter_id",[id,status])
+        "update kissan.disputes set status=$2 where id=$1 and status<>'closed' returning reporter_id,order_id",[id,status])
       if (!item) throw new HttpError(409,'dispute_unavailable')
       await client.query('insert into kissan.dispute_updates(dispute_id,admin_id,status,response) values($1,$2,$3,$4)',[id,user.id,status,response])
       await client.query("insert into kissan.notifications(user_id,category) values($1,'dispute_updated')",[item.reporter_id])
       await client.query("insert into kissan.audit_logs(actor_id,subject_id,action) values($1,$2,'dispute_updated')",[user.id,item.reporter_id])
+      if (item.order_id) await recheckManagedOrder(client,item.order_id,user.id)
     })
     res.status(204).end()
   })

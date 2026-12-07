@@ -1,0 +1,56 @@
+﻿import { expect, test } from '@playwright/test'
+
+const id = '12345678-1234-4123-8123-123456789abc'
+const terms = {
+  option: 'farm_pickup', address: 'Test farm', expectedDate: '2027-03-20', quality: 'Grade 1',
+  arranger: 'buyer', payer: 'buyer', transport: '0', paymentMethod: 'Bank transfer',
+  paymentDeadline: '2027-03-20', advance: '0', charges: [],
+}
+
+test('buyer confirms receipt from the dashboard on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 })
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/actions')) return route.fulfill({ status: 204 })
+    const records: Record<string, unknown> = {
+      '/api/auth/session': { id: 'buyer-fixture', name: 'Buyer', role: 'buyer', language: 'en' },
+      '/api/marketplace/settings': { supported_crops: ['wheat'] },
+      '/api/agreements': [{
+        id, reference: '1', created_at: '2026-12-07T00:00:00Z', status: 'active',
+        is_buyer: true, is_farmer: false, order_id: id, order_reference: '1', order_status: 'active', active_version: 1,
+        document: { templateVersion: 'managed-v1', farmer: 'Farmer', buyer: 'Buyer', crop: 'wheat',
+          variety: 'Test wheat', quantity: '20', unit: 'kg', total: '2000.00', unitPrice: '100.00', bidId: id },
+        versions: [{ version: 1, terms, issued_at: '2026-12-07T00:00:00Z', signatures: [], pdf_ready: true }],
+        ledger: [{ id, role: 'farmer', detail: { kind: 'shipment', quantity: '10' }, created_at: '2026-12-07T00:00:00Z' }],
+        disputes: [],
+      }],
+    }
+    return route.fulfill({ json: records[path] ?? [] })
+  })
+  await page.goto('/buyer#agreements')
+  await expect(page.getByRole('heading', { name: 'Purchase Agreements' })).toBeVisible()
+  await page.locator('summary').filter({ hasText: /^Confirm receipt$/ }).click()
+  const form=page.locator('form').filter({has:page.getByRole('button',{name:'Confirm receipt',exact:true})})
+  await form.getByLabel('Date and time').fill('2027-03-20T12:00')
+  await form.getByLabel('Quantity (kg)').fill('10')
+  await form.getByLabel('Crop condition').fill('Good')
+  const request = page.waitForRequest(req => req.url().endsWith('/actions'))
+  await form.getByRole('button', { name: 'Confirm receipt' }).click()
+  expect((await request).postDataJSON()).toMatchObject({ version: 1, action: {
+    kind: 'receipt', shipmentId: id, quantity: '10', matches: true, condition: 'Good',
+  } })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('public agreement verification renders in English and Urdu', async ({ page }) => {
+  await page.route('**/api/auth/session', route => route.fulfill({ status: 401, json: { error: 'unauthorized' } }))
+  await page.route('**/api/agreement-verification/**', route => route.fulfill({ json: {
+    reference: '1', version: 2, issued_at: '2026-12-07T00:00:00Z', status: 'active', superseded: true,
+  } }))
+  await page.goto('/verify-agreement/' + id)
+  await expect(page.getByRole('heading', { name: 'Agreement verification' })).toBeVisible()
+  await expect(page.getByText('AG-1', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'اردو' }).click()
+  await expect(page.getByRole('heading', { name: 'معاہدے کی تصدیق' })).toBeVisible()
+  await expect(page.getByText('ہاں', { exact: true })).toBeVisible()
+})
