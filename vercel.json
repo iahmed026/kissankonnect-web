@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "dist/web",
+  "rewrites": [
+    {
+      "source": "/((?!api(?:/|$)|assets/|art/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
