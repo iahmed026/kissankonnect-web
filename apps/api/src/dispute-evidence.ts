@@ -4,6 +4,9 @@ import {z} from 'zod'
 import {database,HttpError,transaction} from './database.js'
 import {decodeImage,privatePhotos} from './photos.js'
 type Actor={id:string;role:string}
+const orderParties=`left join kissan.orders ord on ord.id=d.order_id
+  left join kissan.purchase_agreements g on g.id=ord.agreement_id left join kissan.offers o on o.id=g.offer_id
+  left join kissan.crop_listings l on l.id=o.listing_id`
 
 export function disputeEvidence(account:(token:unknown)=>Promise<Actor>,cookie:string){
   const router=express.Router()
@@ -12,7 +15,8 @@ export function disputeEvidence(account:(token:unknown)=>Promise<Actor>,cookie:s
     const id=z.uuid().parse(req.params.id)
     const {rows}=await database().query(
       `select e.id,e.created_at from kissan.dispute_evidence e join kissan.disputes d on d.id=e.dispute_id
-       where d.id=$1 and (d.reporter_id=$2 or $3='admin') order by e.created_at,e.id`,[id,user.id,user.role])
+       ${orderParties} where d.id=$1 and (d.reporter_id=$2 or $3='admin' or o.buyer_id=$2 or l.farmer_id=$2)
+       order by e.created_at,e.id`,[id,user.id,user.role])
     res.json(rows)
   })
   router.get('/dispute-evidence/:id',async(req,res)=>{
@@ -20,7 +24,7 @@ export function disputeEvidence(account:(token:unknown)=>Promise<Actor>,cookie:s
     const id=z.uuid().parse(req.params.id)
     const {rows:[evidence]}=await database().query(
       `select e.object_path from kissan.dispute_evidence e join kissan.disputes d on d.id=e.dispute_id
-       where e.id=$1 and (d.reporter_id=$2 or $3='admin')`,[id,user.id,user.role])
+       ${orderParties} where e.id=$1 and (d.reporter_id=$2 or $3='admin' or o.buyer_id=$2 or l.farmer_id=$2)`,[id,user.id,user.role])
     if(!evidence)throw new HttpError(404,'not_found')
     const file=await privatePhotos().fetch(evidence.object_path)
     if(!file.ok)throw new HttpError(503,'storage_unavailable')

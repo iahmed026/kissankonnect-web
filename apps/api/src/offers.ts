@@ -64,6 +64,8 @@ export function offers(account: (token: unknown) => Promise<Participant>, cookie
          join kissan.crop_listings l on l.id=o.listing_id
          where o.id=$1 and (o.buyer_id=$2 or l.farmer_id=$2) for update of o`, [id, user.id])
       if (!offer) throw new HttpError(404, 'not_found')
+      if (data.action==='accept' && offer.status==='accepted' && offer.proposed_by!==user.id &&
+          offer.revision===data.revision+1) return
       if (offer.revision !== data.revision) throw new HttpError(409, 'offer_changed')
       const otherParty = user.id === offer.buyer_id ? offer.farmer_id : offer.buyer_id
       const proposer = offer.proposed_by === user.id

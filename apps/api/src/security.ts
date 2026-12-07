@@ -1,4 +1,4 @@
-import { createCipheriv, createHmac, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import argon2 from 'argon2'
 import { HttpError } from './database.js'
 
@@ -20,6 +20,13 @@ export function protectCnic(cnic: string) {
   const cipher = createCipheriv('aes-256-gcm', secret('DATA_ENCRYPTION_KEY'), iv)
   const encrypted = Buffer.concat([cipher.update(cnic, 'utf8'), cipher.final()])
   return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64')
+}
+
+export function revealCnic(value: string) {
+  const bytes = Buffer.from(value, 'base64')
+  const decoder = createDecipheriv('aes-256-gcm', secret('DATA_ENCRYPTION_KEY'), bytes.subarray(0,12))
+  decoder.setAuthTag(bytes.subarray(12,28))
+  return Buffer.concat([decoder.update(bytes.subarray(28)),decoder.final()]).toString('utf8')
 }
 
 export const hashPassword = (value: string) => argon2.hash(value, {

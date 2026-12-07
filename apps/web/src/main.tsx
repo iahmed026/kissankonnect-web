@@ -10,6 +10,7 @@ import { useForm } from 'react-hook-form'
 import { Bell, Eye, EyeOff, Languages, LogOut, Menu, X, Wheat, Store, ClipboardCheck } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { Market } from './Market'
+import { AgreementVerification } from './AgreementFulfillment'
 import { Landing } from './Landing'
 import { Settings } from './Settings'
 import { compressPhoto } from './photo'
@@ -25,7 +26,7 @@ import './styles.css'
 
 type Language = 'en' | 'ur'
 type User = { id: string; name: string; role: Role; language: Language }
-type Notice = { id: string; category: string; created_at: string; read_at: string | null }
+type Notice = { id: string; category: string; created_at: string; read_at: string | null; body?: string; href?: string }
 type Application = { id: string; name: string; qualifications: string; experience: string; service_district: string; service_radius_km: number; has_qualification: boolean }
 
 const titles: Record<Role, [string, string]> = {
@@ -382,7 +383,8 @@ function App() {
     { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' })
   const recentMessages = notices.data?.length ? notices.data.slice(0, 3).map(note =>
     <article key={note.id} className="dashboard-row">
-      <div><strong>{translate(note.category)}</strong><small>{formatTime.format(new Date(note.created_at))}</small></div>
+      <div><strong>{note.body ?? translate(note.category)}</strong><small>{formatTime.format(new Date(note.created_at))}</small></div>
+      {note.href && <Link className="dashboard-row-link" to={note.href}>{t('View agreement','معاہدہ دیکھیں')}</Link>}
     </article>) : <p>{t('No messages yet. Updates from other dashboards will appear here.', 'ابھی کوئی پیغام نہیں۔ دوسرے ڈیش بورڈز کی اطلاعات یہاں ظاہر ہوں گی۔')}</p>
   async function changeLanguage(next: Language) {
     try {
@@ -431,6 +433,11 @@ function App() {
     window.speechSynthesis.speak(utterance)
   }}>{t('Voice Help', 'صوتی مدد')}</button>
 
+  const verification = location.pathname.match(/^\/verify-agreement\/([\da-f-]+)\/?$/i)
+  if (verification) return <main>
+    <button type="button" className="secondary" onClick={()=>setLanguage(language==='ur'?'en':'ur')}>{t('اردو','English')}</button>
+    <AgreementVerification token={verification[1]} t={t}/>
+  </main>
   if (!user && !session.isPending && location.pathname === '/') {
     return <Landing t={t} toggleLanguage={() => void changeLanguage(language === 'ur' ? 'en' : 'ur')} />
   }
@@ -515,7 +522,8 @@ function App() {
             <h2><Bell size={20} /> {t('Notifications', 'اطلاعات')}</h2>
             {!notices.data?.length && <p>{t('No notifications yet.', 'ابھی کوئی اطلاع نہیں۔')}</p>}
             {notices.data?.map(note => <article key={note.id}>
-              <strong>{translate(note.category)}</strong>
+              <strong>{note.body ?? translate(note.category)}</strong>
+              {note.href && <Link className="document-link" to={note.href}>{t('View agreement','معاہدہ دیکھیں')}</Link>}
               <time>{Intl.DateTimeFormat(language === 'ur' ? 'ur-PK' : 'en-PK',
                 { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Karachi' }).format(new Date(note.created_at))}</time>
             </article>)}
@@ -528,7 +536,7 @@ function App() {
           </section>
           {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} prepared={prepared} view={activePage} onEdit={() => navigate('#crops')} /></div>}
           {(user.role === 'farmer' || user.role === 'buyer') && <div className="dashboard-view" hidden={page !== 'offers'}><Offers key={user.id} userId={user.id} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
-          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'agreements'}><Agreements key={user.id} userId={user.id} t={t} /></div>}
+          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'agreements'}><Agreements key={user.id} userId={user.id} role={user.role} t={t} /></div>}
           <div className="dashboard-view" hidden={page !== 'feedback'}><Feedback key={user.id} userId={user.id} t={t} admin={user.role === 'admin'} /></div>
           {user.role !== 'buyer' && <div className="dashboard-view" hidden={page !== 'inspections'}><Inspections key={user.id} userId={user.id} role={user.role} view={activePage} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
           {user.role === 'admin' && <section className="panel" id="approvals" hidden={page !== 'approvals'}>

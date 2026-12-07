@@ -8,7 +8,7 @@ import { catalog } from './catalog.js'
 import { storeAccountPhotos } from './account-photos.js'
 import { evidence } from './inspection-photos.js'
 import { accounts } from './accounts.js'
-import { documents } from './documents.js'
+import { documents, retryAgreementPdf } from './documents.js'
 import { communication } from './communication.js'
 import { feedbackRoutes } from './feedback.js'
 import { agreements } from './agreements.js'
@@ -140,7 +140,7 @@ app.post('/api/auth/logout', async (req, res) => {
 app.get('/api/notifications', async (req, res) => {
   const user = await account(req.cookies[cookieName])
   const { rows } = await database().query(
-    'select id,category,read_at,created_at from kissan.notifications where user_id=$1 order by created_at desc limit 50', [user.id])
+    'select id,category,body,href,read_at,created_at from kissan.notifications where user_id=$1 order by created_at desc limit 50', [user.id])
   res.json(rows)
 })
 app.post('/api/notifications/read', async (req, res) => {
@@ -215,6 +215,9 @@ app.listen(Number(process.env.PORT || 4000), () => console.log('KissanKonnect AP
 
 
 if (process.env.DATABASE_URL) {
+  setInterval(() => void retryAgreementPdf().catch(error => {
+    console.error('Agreement PDF retry failed', { code: error.code })
+  }), 30000).unref()
   setInterval(() => void dispatchInspections().catch(error => {
     console.error('Inspection dispatch failed', { code: error.code })
   }), 60000).unref()

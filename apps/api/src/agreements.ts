@@ -3,8 +3,9 @@ import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { cnic, existingPassword } from '../../../packages/shared/accounts.js'
 import { database, HttpError, transaction } from './database.js'
-import { cnicLookup, verifyPassword } from './security.js'
-import { agreementTemplateVersion } from '../../../packages/shared/agreement-terms.js'
+import { cnicLookup, revealCnic, verifyPassword } from './security.js'
+import { managedAgreementTemplate } from '../../../packages/shared/agreement-fulfillment.js'
+import { addManagedAgreements } from './managed-agreements.js'
 
 type Actor = { id: string; name: string; role: string }
 const detail = z.string().trim().min(3).max(600)
@@ -27,13 +28,23 @@ export async function createAgreement(client: PoolClient, offerId: string) {
        'templateVersion',$2::text,
        'farmer', f.name, 'buyer', b.name, 'crop',l.crop, 'variety',l.variety,'quantity',o.quantity::text,
        'unit',l.unit,'unitPrice',o.unit_price::text,'total',round(o.unit_price*o.quantity,2)::text,
-       'inspection',(select i.reference::text from kissan.inspection_requests i join kissan.inspection_reports r
-         on r.request_id=i.id where i.listing_id=l.id order by i.reference desc limit 1))
+       'bidId',o.id,'listingReference',l.reference::text,'category','grain',
+       'farmerRecord',jsonb_build_object('cnic',fc.cnic_encrypted,'phone',f.phone,'address',f.address),
+       'buyerRecord',jsonb_build_object('cnic',bc.cnic_encrypted,'phone',b.phone,'address',b.address),
+       'inspection',coalesce(report.reference,ai.id),'inspectionDate',coalesce(report.created_at,ai.created_at),
+       'inspectionType',case when report.reference is not null then 'inspector' when ai.id is not null then 'ai' end)
      from kissan.offers o join kissan.crop_listings l on l.id=o.listing_id
-     join kissan.users f on f.id=l.farmer_id join kissan.users b on b.id=o.buyer_id where o.id=$1`, [offerId, agreementTemplateVersion])
+     join kissan.users f on f.id=l.farmer_id join kissan.users b on b.id=o.buyer_id
+     left join kissan.user_credentials fc on fc.user_id=f.id left join kissan.user_credentials bc on bc.user_id=b.id
+     left join lateral (select 'IN-'||i.reference::text as reference,r.created_at from kissan.inspection_requests i
+       join kissan.inspection_reports r on r.request_id=i.id where i.listing_id=l.id order by i.reference desc limit 1) report on true
+     left join lateral (select a.id::text,a.created_at from kissan.ai_inspections a
+       where a.listing_id=l.id and a.revision=l.inspection_revision and a.stage=3 and a.passed
+       order by a.created_at desc limit 1) ai on true
+     where o.id=$1 on conflict (offer_id) do nothing`, [offerId, managedAgreementTemplate])
 }
 
-async function reauthenticate(user: Actor, input: z.infer<typeof consent>) {
+async function reauthenticate(user: Actor, input: Pick<z.infer<typeof consent>, 'name' | 'cnic' | 'password'>) {
   const matchesName = user.name.normalize('NFKC').toLocaleLowerCase() === input.name.normalize('NFKC').toLocaleLowerCase()
   const { rows: [credential] } = await database().query(
     'select cnic_lookup,password_hash from kissan.user_credentials where user_id=$1', [user.id])
@@ -51,17 +62,37 @@ async function reauthenticate(user: Actor, input: z.infer<typeof consent>) {
 
 export function agreements(account: (token: unknown) => Promise<Actor>, cookie: string) {
   const router = express.Router()
+  addManagedAgreements(router, req => account(req.cookies[cookie]), reauthenticate)
   router.get('/agreements', async (req, res) => {
     const user = await account(req.cookies[cookie])
     const { rows } = await database().query(
       `select g.id,g.reference::text,g.document,g.document_hash,g.created_at,g.status,
        l.farmer_id=$1 as is_farmer,o.buyer_id=$1 as is_buyer,s.expires_at,
-       ord.id as order_id,ord.reference::text as order_reference,ord.status as order_status,p.receipt
+       ord.id as order_id,ord.reference::text as order_reference,ord.status as order_status,p.receipt,
+       g.active_version,ord.completed_at,
+       coalesce((select jsonb_agg(jsonb_build_object('version',v.version,'terms',v.terms,'hash',v.document_hash,
+         'issued_at',v.issued_at,'pdf_ready',v.object_path is not null,'pdf_failed_at',v.pdf_failed_at,
+         'signatures',coalesce((select jsonb_agg(jsonb_build_object('role',s.party_role,
+         'accepted_at',s.accepted_at,'method',s.authentication_method))
+         from kissan.agreement_signatures s where s.agreement_id=g.id and s.document_version=v.version),'[]'::jsonb))
+         order by v.version desc) from kissan.agreement_versions v where v.agreement_id=g.id
+         and (v.issued_at is not null or v.version=g.document_version)),'[]'::jsonb) as versions,
+       coalesce((select jsonb_agg(jsonb_build_object('id',a.id,'mine',a.actor_id=$1,'version',a.version,'detail',a.detail,
+         'created_at',a.created_at,'role',case when a.actor_id=l.farmer_id then 'farmer' else 'buyer' end) order by a.created_at,a.id)
+         from kissan.agreement_actions a where a.order_id=ord.id),'[]'::jsonb) as ledger,
+       coalesce((select jsonb_agg(jsonb_build_object('id',d.id,'status',d.status,'description',d.description))
+         from kissan.disputes d where d.order_id=ord.id),'[]'::jsonb) as disputes
        from kissan.purchase_agreements g join kissan.offers o on o.id=g.offer_id
        join kissan.crop_listings l on l.id=o.listing_id join kissan.stock_reservations s on s.offer_id=o.id
        left join kissan.orders ord on ord.agreement_id=g.id left join kissan.payment_receipts p on p.order_id=ord.id
-       where o.buyer_id=$1 or l.farmer_id=$1 or $2='admin' order by g.reference desc limit 40`, [user.id, user.role])
-    res.json(rows)
+       where o.buyer_id=$1 or l.farmer_id=$1 or ($2='admin' and coalesce(g.document->>'templateVersion','')<>$3)
+       order by g.reference desc limit 40`, [user.id, user.role, managedAgreementTemplate])
+    res.set('Cache-Control','no-store').json(rows.map(row => {
+      for (const party of [row.document.farmerRecord,row.document.buyerRecord]) {
+        if (party?.cnic) party.cnic = revealCnic(party.cnic)
+      }
+      return row
+    }))
   })
   router.post('/agreements/:id/accept', async (req, res) => {
     const user = await account(req.cookies[cookie])
@@ -73,7 +104,7 @@ export function agreements(account: (token: unknown) => Promise<Actor>, cookie: 
       const { rows: [party] } = await client.query(
         `select o.id,o.buyer_id,l.farmer_id from kissan.purchase_agreements g join kissan.offers o on o.id=g.offer_id
          join kissan.crop_listings l on l.id=o.listing_id where g.id=$1 and (o.buyer_id=$2 or l.farmer_id=$2)
-         and o.status='accepted' for update of o`, [id, user.id])
+         and o.status='accepted' and coalesce(g.document->>'templateVersion','')<>$3 for update of o`, [id, user.id, managedAgreementTemplate])
       if (!party) throw new HttpError(404, 'not_found')
       const { rows: [agreement] } = await client.query(
         `select g.status,g.document_version,g.document_hash from kissan.purchase_agreements g
@@ -116,7 +147,7 @@ export function agreements(account: (token: unknown) => Promise<Actor>, cookie: 
         `select ord.status,o.id as offer_id,o.buyer_id,l.farmer_id,g.document,g.reference::text as agreement_reference,
          ord.reference::text from kissan.orders ord join kissan.purchase_agreements g on g.id=ord.agreement_id
          join kissan.offers o on o.id=g.offer_id join kissan.crop_listings l on l.id=o.listing_id
-         where ord.id=$1 and (o.buyer_id=$2 or l.farmer_id=$2) for update of ord`, [id, user.id])
+         where ord.id=$1 and (o.buyer_id=$2 or l.farmer_id=$2) and coalesce(g.document->>'templateVersion','')<>$3 for update of ord`, [id, user.id, managedAgreementTemplate])
       if (!order) throw new HttpError(404, 'not_found')
       const buyer = order.buyer_id === user.id
       let next: string
