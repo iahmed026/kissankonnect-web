@@ -137,6 +137,8 @@ function App() {
     return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}
   },[])
   const [prepared, setPrepared] = useState<Prepared | null>(null)
+  const [listingDraft,setListingDraft]=useState<Prepared>({})
+  const [voiceListingRequest,setVoiceListingRequest]=useState(0)
   const [feedback, setFeedback] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [qualificationPhoto, setQualificationPhoto] = useState<File | null>(null)
@@ -410,6 +412,7 @@ function App() {
       cache.removeQueries({ queryKey: ['report'] })
       cache.removeQueries({ queryKey: ['evidence'] })
       cache.removeQueries({ queryKey: ['agreements'] })
+      cache.removeQueries({ queryKey: ['assistant-history'] })
       cache.removeQueries({ queryKey: ['disputes'] })
       cache.removeQueries({ queryKey: ['dispute-evidence'] })
       cache.removeQueries({ queryKey: ['reviews'] })
@@ -420,11 +423,18 @@ function App() {
       cache.removeQueries({ queryKey: ['audit'] })
       setAssistantOpen(false)
       setPrepared(null)
+      setListingDraft({})
+      setVoiceListingRequest(0)
     } catch (error) { setFeedback((error as Error).message) }
     finally { setSigningOut(false) }
     setMenuOpen(false)
   }
   const brand = <><span className="logo-icon" aria-hidden="true">{user ? '🌾' : '🌿'}</span><span className="brand-wordmark"><strong>Kissan<span>Konnect</span></strong>{user && <small>GROW · SELL · PROSPER</small>}</span></>
+  function openVoiceListing() {
+    setAssistantOpen(true)
+    setMenuOpen(false)
+    setVoiceListingRequest(request=>request+1)
+  }
   const voiceButton = 'speechSynthesis' in window && <button type="button" className="hero-action" onClick={() => {
     if (canUseAssistant) { setAssistantOpen(true); setMenuOpen(false); return }
     const utterance = new SpeechSynthesisUtterance(t('Use the workspace menu to access your dashboard and account.', 'اپنے ڈیش بورڈ اور اکاؤنٹ تک رسائی کے لیے مینیو استعمال کریں۔'))
@@ -484,7 +494,9 @@ function App() {
         {user ? <div><h2>{title}</h2><p className="workspace-subtitle">{t('Farmer · Buyer · Inspection Officer · Admin', 'کسان · خریدار · معائنہ افسر · منتظم')}</p><p className="workspace-mobile-name">{user.name}</p></div> : <Link className="workspace-brand" to="/">{brand}</Link>}
       </div>
       <div className="actions">
-        {user && (user.role === 'farmer' || user.role === 'buyer') && <Assistant key={user.id} farmer={user.role === 'farmer'} language={language} t={t} visible={assistantOpen} setVisible={setAssistantOpen} prepare={draft => { setPrepared(draft); navigate('#crops') }} />}
+        {user && (user.role === 'farmer' || user.role === 'buyer') && <Assistant key={user.id} userId={user.id} farmer={user.role === 'farmer'}
+          language={language} t={t} visible={assistantOpen} setVisible={setAssistantOpen} draft={listingDraft} voiceRequest={voiceListingRequest}
+          prepare={draft => { setPrepared(draft); navigate('#crops') }} />}
         {user && <>
           <Link to="#profile" className="workspace-control">{user.name}</Link>
           <Link to="#notifications" className="mobile-notifications" aria-label={t('Notifications', 'اطلاعات') + (unread ? ' (' + unread + ')' : '')}>
@@ -515,7 +527,8 @@ function App() {
       {session.isPending ? <p role="status">{t('Loading…', 'لوڈ ہو رہا ہے…')}</p> : user ?
         <Routes><Route path="/:role" element={location.pathname !== '/' + user.role ? <Navigate to={'/' + user.role} replace /> : <>
           {page === 'home' && <Dashboard role={user.role} t={t} overview={overview.data} failed={overview.isError}
-            voiceHelp={voiceButton} messages={recentMessages} />}
+            voiceHelp={user.role==='farmer'?<button type="button" className="hero-action" onClick={openVoiceListing}>
+              {t('List Crop by Voice','بول کر فصل درج کریں')}</button>:voiceButton} messages={recentMessages} />}
           {feedback && <p role="status">{translate(feedback)}</p>}
 
           <section className="panel" id="notifications" hidden={page !== 'notifications'}>
@@ -534,7 +547,8 @@ function App() {
               } catch (error) { setFeedback((error as Error).message) }
             }}>{t('Mark all as read', 'سب کو پڑھا ہوا نشان لگائیں')}</button>}
           </section>
-          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} prepared={prepared} view={activePage} onEdit={() => navigate('#crops')} /></div>}
+          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} prepared={prepared} view={activePage}
+            onEdit={() => navigate('#crops')} onDraft={setListingDraft} openVoice={openVoiceListing}/></div>}
           {(user.role === 'farmer' || user.role === 'buyer') && <div className="dashboard-view" hidden={page !== 'offers'}><Offers key={user.id} userId={user.id} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
           {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'agreements'}><Agreements key={user.id} userId={user.id} role={user.role} t={t} /></div>}
           <div className="dashboard-view" hidden={page !== 'feedback'}><Feedback key={user.id} userId={user.id} t={t} admin={user.role === 'admin'} /></div>

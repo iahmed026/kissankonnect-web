@@ -57,6 +57,7 @@ try {
     SESSION_SECRET: randomBytes(32).toString('hex'), DATA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     CNIC_LOOKUP_KEY: randomBytes(32).toString('hex'), GEMINI_API_KEY: 'fixture', GEMINI_MODEL: 'fixture',
     SUPABASE_URL: 'https://integration-storage.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
+    FARMER_MARKET_RATES_URL:'https://integration-markets.invalid',FARMER_OPEN_METEO:'false',
     KK_FAIL_PHOTO: (await sharp(png(40)).flatten({background:'#ffffff'}).jpeg({quality:82}).toBuffer()).toString('base64'),
   }
   const administrator = { name:'Integration Administrator',cnic:'9999999999990' }
@@ -135,7 +136,7 @@ try {
   console.log('Accounts, approval, independent sessions, origin and role checks passed.')
 
   const listing={crop:'wheat',variety:'Test Wheat',harvestDate:'2025-05-01',quantity:'120',
-    unit:'maund',unitPrice:'3500',district:'Lahore',storage:'Dry sacks',packaging:'Sacks',description:'Test crop'}
+    unit:'maund',unitPrice:'3500',storage:'Dry sacks',packaging:'Sacks',description:'Test crop'}
   const location={latitude:31.51,longitude:74.31}
   const {data:crop}=await call('/crops',201,{cookie:farmerCookie,values:{...listing,location}})
   const base='/crops/'+crop.id
@@ -144,6 +145,7 @@ try {
   await call(base+'/draft',403,{cookie:buyerCookie})
   await call(base+'/draft',200,{cookie:farmerCookie,values:{...listing,description:'Updated test crop'}})
   const {data:locatedDraft}=await call(base+'/draft',200,{cookie:farmerCookie})
+  assert.equal(locatedDraft.district,signup.district)
   assert.equal(Number(locatedDraft.latitude),location.latitude)
   assert.equal(Number(locatedDraft.longitude),location.longitude)
   await call(base+'/photos/2',409,{cookie:farmerCookie,image:png(20)})
@@ -278,6 +280,36 @@ try {
   const completed=await details(farmerCookie)
   assert.equal(completed.order_status,'completed')
   assert.equal(completed.receipt.total,'69000.00')
+  const farmerAccount=(await call('/auth/session',200,{cookie:farmerCookie})).data
+  const ask=async values=>{
+    await database.query("delete from kissan.login_limits where scope=$1",['assistant:'+farmerAccount.id])
+    return (await call('/assistant',200,{cookie:farmerCookie,values})).data
+  }
+  const listingDraft=await ask({message:'I want to list 50 maunds of Basmati rice in Faisalabad at PKR 4500 a maund',language:'en'})
+  assert.deepEqual(listingDraft.patch,{crop:'rice',variety:'Basmati 1121',quantity:'50',unit:'maund',unitPrice:'4500',locationLabel:'Faisalabad'})
+  assert.ok(listingDraft.missing.includes('harvestDate'))
+  assert.ok(!listingDraft.missing.includes('quantity'))
+  const urduListing=await ask({message:'میرے پاس فیصل آباد میں 50 من 1121 باسمتی چاول ہیں۔ قیمت 4,500 روپے فی من ہے۔',language:'ur'})
+  assert.deepEqual(urduListing.patch,listingDraft.patch)
+  const correction=await ask({message:'quantity 60 kar dein',language:'ur',topic:'listing',draft:listingDraft.patch})
+  assert.deepEqual(correction.patch,{quantity:'60'})
+  const actual=await ask({message:'What is the delivery and payment status for AG-'+active.reference})
+  assert.equal(Number(actual.sources[0].rows[0].received),20)
+  assert.equal(Number(actual.sources[0].rows[0].farmer_confirmed_paid),69000)
+  assert.ok(!JSON.stringify(actual.sources).includes(farmer.cnic))
+  const estimate=await ask({message:'calculate my break-even at 40000 PKR cost',topic:'expenses'})
+  assert.deepEqual(estimate.estimate,{costPerAcre:'20000.00',breakEven:'1600.00',revenue:'112500.00',net:'72500.00',unit:'maund'})
+  const rates=await ask({message:'Compare the market rates for rice',topic:'market',options:{crop:'rice'}})
+  assert.deepEqual(rates.sources[0].rows.map(row=>row.price_per_kg),['115.00','112.00'])
+  const weather=await ask({message:'What is the forecast?',topic:'weather'})
+  assert.equal(weather.sources[0].available,false)
+  assert.match(weather.text,/unavailable|دستیاب نہیں/)
+  const expense={id:randomUUID(),crop:'rice',season:'Kharif 2025',category:'seed',amount:'1500',spentOn:'2025-06-01'}
+  await call('/assistant/expenses',403,{cookie:buyerCookie,values:expense})
+  await call('/assistant/expenses',201,{cookie:farmerCookie,values:expense})
+  await call('/assistant/expenses',200,{cookie:farmerCookie,values:expense})
+  assert.equal((await call('/assistant/expenses',200,{cookie:farmerCookie})).data.length,1)
+  assert.equal((await call('/assistant/history',200,{cookie:buyerCookie})).data.length,0)
   await call('/reviews/order/'+active.order_id,201,{cookie:buyerCookie,values:{
     scores:{communication:4,overall:5,quality:4,accuracy:5,delivery:5},feedback:'Test feedback',
   }})

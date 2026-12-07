@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Prepared } from './Assistant'
+import { listingPatch } from '../../../packages/shared/farmer-assistant'
+import type { ListingPatch } from '../../../packages/shared/farmer-assistant'
 import { compressPhoto } from './photo'
 import { useMarketplaceSettings } from './Settings'
 import { MakeOffer } from './Offers'
@@ -19,7 +20,7 @@ const grains = [['wheat', 'Wheat', 'گندم'], ['rice', 'Rice', 'چاول'], ['
 const fields = [
   ['variety', 'Variety', 'قسم'], ['harvestDate', 'Harvest date', 'کٹائی کی تاریخ'],
   ['quantity', 'Quantity', 'مقدار'], ['unitPrice', 'Price per unit (PKR)', 'فی اکائی قیمت (روپے)'],
-  ['district', 'District', 'ضلع'], ['storage', 'Storage conditions', 'ذخیرے کی حالت'],
+  ['storage', 'Storage conditions', 'ذخیرے کی حالت'],
   ['packaging', 'Packaging', 'پیکنگ'], ['description', 'Description', 'تفصیل'],
 ]
 const stages = [
@@ -28,7 +29,10 @@ const stages = [
   ['Photograph the lot, open sack or container.', 'ذخیرے، کھلی بوری یا برتن کی تصویر لیں۔'],
 ]
 
-export function Market({ farmer, admin = false, userId, t, prepared, view, onEdit }: { farmer: boolean; admin?: boolean; userId: string; t: (en: string, ur: string) => string; prepared: Prepared | null; view: string; onEdit: () => void }) {
+export function Market({ farmer, admin = false, userId, t, prepared, view, onEdit, onDraft, openVoice }: {
+  farmer:boolean; admin?:boolean; userId:string; t:(en:string,ur:string)=>string; prepared:ListingPatch|null;
+  view:string; onEdit:()=>void; onDraft:(draft:ListingPatch)=>void; openVoice:()=>void;
+}) {
   const [crop, choose] = useState('wheat')
   const [editing,setEditing] = useState('')
   const [estimated,setEstimated] = useState('')
@@ -39,12 +43,14 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
   const [locationError, setLocationError] = useState('')
   useEffect(() => {
     if (!prepared || !draftForm.current) return
+    const nextCrop=prepared.crop??crop
     if (prepared.crop) choose(prepared.crop)
     const form = draftForm.current
-    for (const [name, value] of Object.entries({ quantity: prepared.quantity, unitPrice: prepared.price, unit: prepared.unit })) {
+    for (const [name, value] of Object.entries(prepared)) {
       const control = form.elements.namedItem(name)
       if (value && (control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) control.value = value
     }
+    remember(form,nextCrop)
   }, [prepared])
   function recover(form:HTMLFormElement,data:Record<string,unknown>){
     if(typeof data.crop==='string'&&grains.some(([value])=>value===data.crop))choose(data.crop)
@@ -54,6 +60,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
       else if(typeof value==='string'&&(field instanceof HTMLInputElement||field instanceof HTMLSelectElement))field.value=value
       else if(value===null && field instanceof HTMLInputElement && ['latitude', 'longitude'].includes(name)) field.value=''
     }
+    sendDraft(form,typeof data.crop==='string'?data.crop:crop)
   }
   useEffect(()=>{
     if(!farmer||!draftForm.current)return
@@ -63,7 +70,19 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
     }catch{/* Server drafts remain available. */}
   },[draftKey,farmer])
 
-  function remember(form:HTMLFormElement){
+  function sendDraft(form:HTMLFormElement,chosenCrop:string) {
+    const values=new FormData(form)
+    const draft:Record<string,unknown>={crop:chosenCrop}
+    for (const [key,schema] of Object.entries(listingPatch.shape)) {
+      const field=values.get(key)
+      if(typeof field!=='string'||!field.trim()) continue
+      const parsed=schema.safeParse(field)
+      if(parsed.success) draft[key]=parsed.data
+    }
+    onDraft(listingPatch.parse(draft))
+  }
+  function remember(form:HTMLFormElement,chosenCrop=crop){
+    sendDraft(form,chosenCrop)
     const values=new FormData(form)
     const scaled=(value:FormDataEntryValue|null,digits:number)=>{
       if(typeof value!=='string'||!/^\d{1,10}(?:\.\d{1,3})?$/.test(value))return null
@@ -78,7 +97,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
       setEstimated(String(paisa/100n)+'.'+String(paisa%100n).padStart(2,'0'))
     }else setEstimated('')
     if(!editing){
-      try{sessionStorage.setItem(draftKey,JSON.stringify({...Object.fromEntries(values),crop,partialAllowed:values.has('partial')}))}
+      try{sessionStorage.setItem(draftKey,JSON.stringify({...Object.fromEntries(values),crop:chosenCrop,partialAllowed:values.has('partial')}))}
       catch{/* Storage may be unavailable. */}
     }
   }
@@ -147,6 +166,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
           select(data.id)
           setEditing('')
           draftForm.current?.reset()
+          onDraft({})
           setEstimated('')
           setLocationError('')
           try{sessionStorage.removeItem(draftKey)}catch{/* Storage may be unavailable. */}
@@ -171,7 +191,8 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
       latitude: latitude === '' ? undefined : Number(latitude),
       longitude: longitude === '' ? undefined : Number(longitude),
     } : null
-    const parsed = cropDraft.safeParse({ ...Object.fromEntries(values), crop, location, partialAllowed: values.has('partial') })
+    const locationLabel=String(values.get('locationLabel')??'').trim()||undefined
+    const parsed = cropDraft.safeParse({ ...Object.fromEntries(values), crop, location, locationLabel, partialAllowed: values.has('partial') })
     if (!parsed.success && parsed.error.issues.some(issue => issue.path[0] === 'location')) {
       setLocationError(t('Enter both valid coordinates or leave both blank.', 'دونوں درست نقاط درج کریں یا دونوں خالی چھوڑ دیں۔'))
       return
@@ -201,33 +222,29 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
   return <>
     {farmer && <section className="panel" id="crops" hidden={view === 'my-crops'}>
       <h2>{editing?t('Edit crop draft','فصل کا مسودہ تبدیل کریں'):t('Sell a crop', 'فصل فروخت کریں')}</h2>
+      <button type="button" className="secondary" onClick={openVoice}>{t('List Crop by Voice','بول کر فصل درج کریں')}</button>
       <form ref={draftForm} onInput={event=>remember(event.currentTarget)} onSubmit={save}>
         <div className="grain-grid">{grains.filter(([id])=>settings.data?.supported_crops.includes(id) ?? true).map(([id, en, ur]) => <button key={id} type="button"
           className={crop === id ? 'grain' : 'grain secondary'} aria-pressed={crop === id} onClick={() => {
             choose(id)
-            if(!editing&&draftForm.current){
-              const values=new FormData(draftForm.current)
-              try{sessionStorage.setItem(draftKey,JSON.stringify({...Object.fromEntries(values),crop:id,partialAllowed:values.has('partial')}))}
-              catch{/* Storage may be unavailable. */}
-            }
+            if(draftForm.current) remember(draftForm.current,id)
           }}>
           <img alt="" src={'/art/' + id + '.webp'} />{t(en, ur)}
         </button>)}</div>
-        {fields.map(([key, en, ur]) => <div key={key}>
-          <label>{t(en, ur)}<input required name={key}
-            type={key === 'harvestDate' ? 'date' : 'text'} inputMode={['quantity','unitPrice'].includes(key) ? 'decimal' : undefined} /></label>
-          {key === 'district' && <fieldset className="crop-location">
-            <legend>{t('Crop GPS location (optional)', 'فصل کا جی پی ایس مقام (اختیاری)')}</legend>
-            <button type="button" className="secondary" disabled={locating || busy} onClick={event => {
-              if (event.currentTarget.form) useCurrentLocation(event.currentTarget.form)
-            }}>{locating ? t('Getting location…', 'مقام حاصل ہو رہا ہے…') : t('Use my current location', 'میرا موجودہ مقام استعمال کریں')}</button>
-            <div className="crop-location-coordinates">
-              <label>{t('Latitude', 'عرض بلد')}<input name="latitude" type="number" step="any" min="-90" max="90" readOnly={locating} dir="ltr" /></label>
-              <label>{t('Longitude', 'طول بلد')}<input name="longitude" type="number" step="any" min="-180" max="180" readOnly={locating} dir="ltr" /></label>
-            </div>
-            {locationError && <p role="status">{locationError}</p>}
-          </fieldset>}
-        </div>)}
+        {fields.map(([key, en, ur]) => <label key={key}>{t(en, ur)}<input required name={key}
+          type={key === 'harvestDate' ? 'date' : 'text'} inputMode={['quantity','unitPrice'].includes(key) ? 'decimal' : undefined} /></label>)}
+        <fieldset className="crop-location">
+          <legend>{t('Crop location (optional)', 'فصل کا مقام (اختیاری)')}</legend>
+          <label>{t('Location name','مقام کا نام')}<input name="locationLabel" maxLength={160}/></label>
+          <button type="button" className="secondary" disabled={locating || busy} onClick={event => {
+            if (event.currentTarget.form) useCurrentLocation(event.currentTarget.form)
+          }}>{locating ? t('Getting location…', 'مقام حاصل ہو رہا ہے…') : t('Use my current location', 'میرا موجودہ مقام استعمال کریں')}</button>
+          <div className="crop-location-coordinates">
+            <label>{t('Latitude', 'عرض بلد')}<input name="latitude" type="number" step="any" min="-90" max="90" readOnly={locating} dir="ltr" /></label>
+            <label>{t('Longitude', 'طول بلد')}<input name="longitude" type="number" step="any" min="-180" max="180" readOnly={locating} dir="ltr" /></label>
+          </div>
+          {locationError && <p role="status">{locationError}</p>}
+        </fieldset>
         <label>{t('Unit', 'اکائی')}<select name="unit"><option value="maund">{t('Maund (40 kg)', 'من (۴۰ کلو)')}</option>
           <option value="kg">{t('Kilogram', 'کلوگرام')}</option></select></label>
         <label className="terms"><input type="checkbox" name="partial" defaultChecked />{t('Allow partial purchases', 'جزوی خریداری کی اجازت')}</label>
@@ -322,7 +339,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
         return <article key={item.id}>
           {hasSamplePhoto && <img className="stage-photo" src={'/art/' + item.crop + '-1.webp'} alt={t('Reference photograph', 'نمونے کی تصویر')} loading="lazy" />}
           <div><strong>KK-{item.reference} · {t(en, ur)} · {item.variety}</strong>
-            <p>{item.district} · {item.quantity} {item.unit === 'maund' ? t('maund', 'من') : t('kg', 'کلو')}</p>
+            <p>{item.district && <>{item.district} · </>}{item.quantity} {item.unit === 'maund' ? t('maund', 'من') : t('kg', 'کلو')}</p>
             <p>PKR {item.unit_price} · {item.description}</p>
             {item.status === 'published' && <p>{t('Available', 'دستیاب')} {item.available}
               {farmer && <> · {t('Reserved', 'محفوظ')} {item.reserved} · {t('Sold', 'فروخت شدہ')} {item.sold}</>}</p>}

@@ -17,6 +17,16 @@ Open http://localhost:5173. The API listens on http://localhost:4000/api. Vite p
 
 Follow [Supabase setup](SUPABASE_SETUP.md) to enable database-backed features and provision the first administrator.
 
+## Farmer Assistant setup
+
+Apply `supabase/migrations/20261203001800_farmer_assistant.sql` to the target database before starting the updated API. Set `GEMINI_API_KEY` and `GEMINI_MODEL` on the API service for bilingual replies, extraction, and crop-photo questions. The model must support structured JSON output and JPEG input. Browser speech recognition and speech synthesis depend on the browser, operating system, and microphone permission. Typing and manual crop editing remain available.
+
+- Set `FARMER_OPEN_METEO=true` once your Open-Meteo usage is configured. Forecasts use a named district or rounded listing coordinates and show when they were retrieved.
+- Set `FARMER_MARKET_RATES_URL` to an HTTPS JSON feed administered by your team. Supply an array of records with `crop` (`wheat`, `rice`, or `maize`), `market`, `date` (`YYYY-MM-DD`), `source`, `unit` (`kg` or `maund`), and `price` as a decimal PKR string. Each record may include an HTTPS `url` for the source.
+- Set `FARMER_SUPPORT_URL` to a verified HTTPS JSON feed. Supply an array of records with `title`, `date` (`YYYY-MM-DD`), `eligibility`, `source`, and an HTTPS `url`. Optional fields are `district` and `deadline` (`YYYY-MM-DD`).
+
+The assistant uses the authenticated farmer’s listings, bids, agreement activity, and expense summaries. Photos are sent to the configured Gemini model for the current turn and are omitted from chat history. Publishing and agreement, delivery, payment, and dispute actions remain in their existing screens. Only expense drafts have a separate explicit **Save expense** action.
+
 ## Repository
 
 ```text
