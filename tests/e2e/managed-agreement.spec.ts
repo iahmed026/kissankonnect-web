@@ -55,6 +55,57 @@ test('public agreement verification renders in English and Urdu', async ({ page 
   await expect(page.getByText('ہاں', { exact: true })).toBeVisible()
 })
 
+test('each party can download the agreement after the second approval', async ({page}) => {
+  let role: 'buyer'|'farmer'='buyer'
+  const signatures: {role:string;accepted_at:string;method:string}[]=[]
+  await page.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname
+    const issued=signatures.length===2
+    if(path==='/api/auth/session') return route.fulfill({json:{id:role,name:role==='buyer'?'Buyer':'Farmer',role,language:'en'}})
+    if(path==='/api/marketplace/settings') return route.fulfill({json:{supported_crops:['wheat']}})
+    if(path.endsWith('/consent')){
+      signatures.push({role,accepted_at:'2026-12-07T00:00:00Z',method:'account_password'})
+      return signatures.length===2?route.fulfill({json:{issued:1}}):route.fulfill({status:204})
+    }
+    if(path.endsWith('/pdf')) return route.fulfill({contentType:'application/pdf',body:'%PDF-test'})
+    if(path==='/api/agreements') return route.fulfill({json:[{
+      id,reference:'2',created_at:'2026-12-07T00:00:00Z',status:issued?'active':'awaiting_buyer',
+      is_buyer:role==='buyer',is_farmer:role==='farmer',
+      document:{templateVersion:'managed-v1',farmer:'Farmer',buyer:'Buyer',crop:'wheat',variety:'Test wheat',
+        quantity:'20',unit:'kg',total:'2000.00',unitPrice:'100.00',bidId:id},
+      versions:[{version:1,terms,signatures,issued_at:issued?'2026-12-07T00:00:00Z':null}],ledger:[],disputes:[],
+    }]})
+    return route.fulfill({json:[]})
+  })
+  async function openAgreement() {
+    await page.goto('/'+role+'#agreements')
+    await page.locator('summary').filter({hasText:/^AG-2/}).click()
+  }
+  async function accept() {
+    await page.getByRole('button',{name:'Go to my approval'}).click()
+    await page.getByLabel('Registered CNIC').fill('9999999700011')
+    await page.getByLabel('Account password').fill('Test-password-1')
+    await page.getByLabel('I accept this version').check()
+    await page.getByRole('button',{name:'Authenticate and accept'}).click()
+  }
+  await openAgreement()
+  await accept()
+  await expect(page.getByText('The other party still needs to accept this version.',{exact:false})).toBeVisible()
+  await expect(page.getByRole('button',{name:'Download agreement PDF'})).toHaveCount(0)
+  role='farmer'
+  await openAgreement()
+  await accept()
+  async function download() {
+    const result=page.waitForEvent('download')
+    await page.getByRole('button',{name:'Download agreement PDF'}).click()
+    expect((await result).suggestedFilename()).toBe('AG-2-v1.pdf')
+  }
+  await download()
+  role='buyer'
+  await openAgreement()
+  await download()
+})
+
 test('buyer gets an actionable shared transport error, then saves corrected terms for review', async ({page}) => {
   let stored: Record<string,unknown> | undefined
   await page.route('**/api/**',route=>{

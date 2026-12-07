@@ -26,6 +26,16 @@ const query = `select g.id,g.reference::text,g.offer_id,g.status,g.active_versio
 const conflict = (code: string) => new HttpError(409, code)
 const audit = (client: PoolClient, id: string, action: string) =>
   client.query('insert into kissan.audit_logs(actor_id,action) values($1,$2)', [id, action])
+function notifyAcceptance(client: PoolClient,row: Agreement,ids: string[],ready: boolean) {
+  const reference='AG-'+row.reference
+  return client.query(`insert into kissan.notifications(user_id,category,body,href)
+    select id,$2,case when language='ur' then $3 else $4 end,'/'||role||'#agreements'
+    from kissan.users where id=any($1::uuid[])`,[ids,ready?'agreement_activated':'agreement_approval_needed',
+    ready?`دونوں فریقوں نے ${reference} منظور کر لیا ہے۔ معاہدوں سے پی ڈی ایف ڈاؤن لوڈ کریں۔`:
+      `${reference} منظوری کے لیے تیار ہے۔ شرائط دیکھیں اور اپنے اکاؤنٹ سے تصدیق کریں۔`,
+    ready?`Both parties approved ${reference}. Download the PDF from Agreements.`:
+      `${reference} is ready for your approval. Review the terms and confirm with your account details.`])
+}
 const consent = z.object({ name:z.string().trim().min(2).max(160), cnic, password:existingPassword,
   accepted:z.literal(true), version:z.number().int().positive(), hash:z.string().regex(/^[a-f0-9]{64}$/) })
 
@@ -206,6 +216,7 @@ export function addManagedAgreements(router: Router, session: (req: Request) => 
         [id,next,input.terms,hash])
       await client.query('update kissan.purchase_agreements set document_version=$2 where id=$1',[id,next])
       await audit(client,user.id,'managed_agreement_terms_proposed')
+      await notifyAcceptance(client,row,[party==='buyer'?row.farmer_id:row.buyer_id],false)
       return next
     })
     res.status(201).json({version})
@@ -239,6 +250,7 @@ export function addManagedAgreements(router: Router, session: (req: Request) => 
       await client.query("update kissan.stock_reservations set expires_at='infinity' where offer_id=$1",[row.offer_id])
       await client.query('insert into kissan.orders(agreement_id) values($1) on conflict do nothing',[id])
       await audit(client,user.id,'managed_agreement_activated')
+      await notifyAcceptance(client,row,[row.farmer_id,row.buyer_id],true)
       return input.version
     })
     res.status(issued ? 200 : 204)

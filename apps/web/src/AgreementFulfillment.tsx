@@ -201,7 +201,34 @@ function Evidence({ entry,t }: { entry:Entry; t:Translate }) {
   </div>
 }
 
+function AgreementPdf({item,version,t}:{item:ManagedItem;version:Version;t:Translate}) {
+  const [busy,setBusy]=useState(false)
+  const [failed,setFailed]=useState(false)
+  async function download() {
+    setBusy(true)
+    setFailed(false)
+    try {
+      const response=await fetch('/api/agreement-versions/'+item.id+'/'+version.version+'/pdf')
+      if(!response.ok || !response.headers.get('content-type')?.includes('application/pdf')) throw Error()
+      const url=URL.createObjectURL(await response.blob())
+      const link=document.createElement('a')
+      link.href=url
+      link.download='AG-'+item.reference+'-v'+version.version+'.pdf'
+      link.click()
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+    } catch { setFailed(true) }
+    finally { setBusy(false) }
+  }
+  return <div>
+    <button type="button" disabled={busy} onClick={()=>void download()}>
+      {busy?t('Preparing PDF…','پی ڈی ایف تیار ہو رہی ہے…'):t('Download agreement PDF','معاہدے کی پی ڈی ایف ڈاؤن لوڈ کریں')}
+    </button>
+    {failed&&<p role="alert">{t('The PDF could not be downloaded. Try again in a moment.','پی ڈی ایف ڈاؤن لوڈ نہیں ہو سکی۔ کچھ دیر بعد دوبارہ کوشش کریں۔')}</p>}
+  </div>
+}
+
 export function ManagedAgreement({item,t,post,pending}:{item:ManagedItem;t:Translate;post:Post;pending:boolean}) {
+  const acceptanceForm=useRef<HTMLFormElement>(null)
   const doc=item.document
   const version=item.versions[0]
   const active=item.versions.find(v=>v.version===item.active_version)
@@ -209,6 +236,8 @@ export function ManagedAgreement({item,t,post,pending}:{item:ManagedItem;t:Trans
   const role=item.is_farmer?'farmer':'buyer'
   const participant=item.is_buyer||item.is_farmer
   const completed=item.order_status==='completed'
+  const awaiting=participant && version && !version.issued_at && item.status!=='cancelled' && !completed
+  const canAccept=awaiting && !version.signatures.some(signature=>signature.role===role)
   const live=item.status==='active'&&!!active&&participant&&!completed
   const quantity=(kind:'receipt'|'shipment')=>item.ledger.reduce((sum,e)=>sum+(e.detail.kind===kind?scaled(e.detail.quantity,3):0n),0n)
   const received=quantity('receipt')
@@ -236,6 +265,16 @@ export function ManagedAgreement({item,t,post,pending}:{item:ManagedItem;t:Trans
       <summary>AG-{item.reference} · {crop} · {doc.quantity} {unit} · {pkr(deliveryTerms?decimal(totalAgreementAmount(doc.total,deliveryTerms),2):doc.total)} · {item.is_farmer?doc.buyer:doc.farmer} · {t(...(statusLabels[completed?'completed':item.status]??statusLabels.awaiting_buyer))}
         {deliveryTerms&&<small>{t(...optionLabels[deliveryTerms.option])} · {deliveryTerms.expectedDate}</small>}
       </summary>
+      {awaiting&&<div className="panel">
+        <p>{canAccept
+          ? t('Your approval is required. Review the terms, then confirm this version with your account details.','آپ کی منظوری درکار ہے۔ شرائط دیکھیں اور اپنے اکاؤنٹ کی تفصیلات سے اس نسخے کی تصدیق کریں۔')
+          : t('Your approval is recorded. The other party still needs to accept this version.','آپ کی منظوری درج ہے۔ دوسرے فریق کی منظوری باقی ہے۔')}</p>
+        <p>{t('Both parties can download the PDF after both approvals.','دونوں منظوریوں کے بعد فریقین پی ڈی ایف ڈاؤن لوڈ کر سکتے ہیں۔')}</p>
+        {canAccept&&<button type="button" onClick={()=>{
+          acceptanceForm.current?.scrollIntoView({block:'center'})
+          acceptanceForm.current?.focus({preventScroll:true})
+        }}>{t('Go to my approval','اپنی منظوری پر جائیں')}</button>}
+      </div>}
       <h3>{t('Agreement details','معاہدے کی تفصیلات')}</h3>
       <p>AG-{item.reference} · {item.order_reference?'OR-'+item.order_reference:notProvided} · {date(item.created_at)}</p>
       <p>{t('Bid ID','بولی کا شناختی نمبر')}: {doc.bidId}</p>
@@ -259,18 +298,14 @@ export function ManagedAgreement({item,t,post,pending}:{item:ManagedItem;t:Trans
           return <p key={party}>{party==='farmer'?t('Farmer acceptance','کسان کی منظوری'):t('Buyer acceptance','خریدار کی منظوری')}
             {' · '}{doc[party]} · {signature?t('Account password','اکاؤنٹ پاس ورڈ')+' · '+date(signature.accepted_at):t('Pending','زیر التوا')}</p>
         })}
-        {v.issued_at&&<>
-          {!v.pdf_ready&&<p>{v.pdf_failed_at?t('PDF generation failed. An automatic retry is scheduled.','پی ڈی ایف تیار نہیں ہو سکی۔ دوبارہ کوشش مقرر ہے۔'):
-            t('PDF is queued for generation.','پی ڈی ایف تیاری کے لیے قطار میں ہے۔')}</p>}
-          <a className="document-link" download href={'/api/agreement-versions/'+item.id+'/'+v.version+'/pdf'}>{v.pdf_ready?t('Download agreement PDF','معاہدے کی پی ڈی ایف ڈاؤن لوڈ کریں'):t('Generate PDF now','ابھی پی ڈی ایف تیار کریں')}</a>
-        </>}
+        {participant&&v.issued_at&&<AgreementPdf item={item} version={v} t={t}/>}
       </section>)}
       {participant&&!completed&&item.status!=='cancelled'&&(item.is_buyer||active)&&
         <details><summary>{version?t('Propose amended terms','ترمیم شدہ شرائط تجویز کریں'):t('Enter agreement terms','معاہدے کی شرائط درج کریں')}</summary>
           <TermsForm key={version?.version??0} item={item} version={version} t={t} post={post} pending={pending}/>
         </details>}
-      {participant&&version&&!version.issued_at&&item.status!=='cancelled'&&!completed&&!version.signatures.some(s=>s.role===role)&&
-        <form onSubmit={async event=>{
+      {canAccept&&
+        <form ref={acceptanceForm} tabIndex={-1} onSubmit={async event=>{
           event.preventDefault()
           const element=event.currentTarget
           const data=new FormData(element)
@@ -278,7 +313,7 @@ export function ManagedAgreement({item,t,post,pending}:{item:ManagedItem;t:Trans
             name:text(data,'name'),cnic:text(data,'cnic'),password:data.get('password'),accepted:data.has('accepted')})) element.reset()
         }}>
           <Input name="name" label={t('Registered name','رجسٹرڈ نام')} value={doc[role]}/>
-          <Input name="cnic" label={t('Registered CNIC','رجسٹرڈ شناختی کارڈ')} autoComplete="off"/>
+          <Input name="cnic" label={t('Registered CNIC','رجسٹرڈ شناختی کارڈ')} value={(role==='buyer'?doc.buyerRecord:doc.farmerRecord)?.cnic} autoComplete="off"/>
           <label>{t('Account password','اکاؤنٹ پاس ورڈ')}<input name="password" type="password" autoComplete="current-password" required/></label>
           <label className="terms"><input name="accepted" type="checkbox" required/>{t('I accept this version','میں اس نسخے کو قبول کرتا ہوں')}</label>
           <button disabled={pending}>{t('Authenticate and accept','شناخت کی تصدیق اور منظوری')}</button>

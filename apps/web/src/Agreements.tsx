@@ -76,6 +76,7 @@ export function Agreements({ t, userId, role }: { t: Translate; userId: string; 
   })
   async function post(path: string, input: unknown) {
     const savesTerms=path.endsWith('/versions')
+    const acceptsTerms=path.endsWith('/consent')
     setPending(true)
     setFeedback('')
     try {
@@ -84,7 +85,14 @@ export function Agreements({ t, userId, role }: { t: Translate; userId: string; 
       })
       if (!response.ok) {
         const error = await response.json().catch(() => ({}))
-        if (savesTerms && error.error === 'invalid_input') {
+        if (acceptsTerms && error.error === 'reservation_expired') {
+          setFeedback(t('The stock reservation expired. A new accepted offer is required before signing.','فصل کی بکنگ ختم ہو گئی ہے۔ دستخط سے پہلے نئی پیشکش منظور ہونا ضروری ہے۔'))
+        } else if (acceptsTerms && error.error === 'agreement_changed') {
+          await query.refetch()
+          setFeedback(t('The agreement has changed. Review the latest version before approving.','معاہدہ بدل گیا ہے۔ منظوری سے پہلے تازہ نسخہ دیکھیں۔'))
+        } else if (acceptsTerms && error.error === 'rate_limited') {
+          setFeedback(t('Too many recent attempts. Wait before trying to approve again.','متعدد کوششیں ہوئی ہیں۔ دوبارہ منظوری دینے سے پہلے انتظار کریں۔'))
+        } else if (savesTerms && error.error === 'invalid_input') {
           const field=Array.isArray(error.fields)?String(error.fields[0]??'').split('.')[1]??'':''
           setFeedback(termsValidationMessage(field,t))
         } else if (savesTerms && error.error === 'invalid_advance') {
@@ -105,6 +113,12 @@ export function Agreements({ t, userId, role }: { t: Translate; userId: string; 
       }
       await query.refetch()
       if(savesTerms) setFeedback(t('Terms saved for review. Both parties can now review and accept this version.','شرائط جائزے کے لیے محفوظ ہیں۔ دونوں فریق اب اس نسخے کا جائزہ لے کر قبول کر سکتے ہیں۔'))
+      if(acceptsTerms) {
+        const result=await response.json().catch(()=>null)
+        setFeedback(result?.issued
+          ? t('Both approvals are recorded. The agreement PDF is available to download.','دونوں منظوریوں کا اندراج ہو گیا ہے۔ معاہدے کی پی ڈی ایف ڈاؤن لوڈ کریں۔')
+          : t('Your approval is recorded. Check the agreement for the other party’s status.','آپ کی منظوری درج ہے۔ دوسرے فریق کی حیثیت معاہدے میں دیکھیں۔'))
+      }
       return true
     } catch {
       setFeedback(t('Connection lost. Refresh the agreement before retrying.', 'کنکشن منقطع ہے۔ دوبارہ کوشش سے پہلے معاہدہ تازہ کریں۔'))
