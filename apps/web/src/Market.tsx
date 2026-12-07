@@ -265,7 +265,9 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
       {rows.data?.length === 0 && <p>{t('No listings to show.', 'دکھانے کے لیے کوئی فصل موجود نہیں۔')}</p>}
       {rows.data?.map(item => {
         const [, en, ur] = grain(item.crop)
+        const hasSamplePhoto = item.description.startsWith('Sample listing:')
         return <article key={item.id}>
+          {hasSamplePhoto && <img className="stage-photo" src={'/art/' + item.crop + '-1.webp'} alt={t('Reference photograph', 'نمونے کی تصویر')} loading="lazy" />}
           <div><strong>KK-{item.reference} · {t(en, ur)} · {item.variety}</strong>
             <p>{item.district} · {item.quantity} {item.unit === 'maund' ? t('maund', 'من') : t('kg', 'کلو')}</p>
             <p>PKR {item.unit_price} · {item.description}</p>
