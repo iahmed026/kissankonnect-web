@@ -4,12 +4,16 @@ import { z } from 'zod'
 import { cnic, existingPassword } from '../../../packages/shared/accounts.js'
 import { database, HttpError, transaction } from './database.js'
 import { cnicLookup, verifyPassword } from './security.js'
+import { agreementTemplateVersion } from '../../../packages/shared/agreement-terms.js'
 
 type Actor = { id: string; name: string; role: string }
 const detail = z.string().trim().min(3).max(600)
 const delivery = z.object({
   destination: detail, deadline: z.iso.date(), responsibility: detail, method: detail,
   quality: detail, cancellation: detail, resolution: detail,
+  quantityTolerance: detail.optional(), packaging: detail.optional(), inspection: detail.optional(),
+  transportCosts: detail.optional(), deliveryExceptions: detail.optional(), paymentSchedule: detail.optional(),
+  additionalConditions: detail.optional(),
 })
 const consent = z.object({
   name: z.string().trim().min(2).max(160), cnic, password: existingPassword,
@@ -20,12 +24,13 @@ export async function createAgreement(client: PoolClient, offerId: string) {
   await client.query(
     `insert into kissan.purchase_agreements(offer_id,document)
      select o.id,jsonb_build_object(
+       'templateVersion',$2::text,
        'farmer', f.name, 'buyer', b.name, 'crop',l.crop, 'variety',l.variety,'quantity',o.quantity::text,
        'unit',l.unit,'unitPrice',o.unit_price::text,'total',round(o.unit_price*o.quantity,2)::text,
        'inspection',(select i.reference::text from kissan.inspection_requests i join kissan.inspection_reports r
          on r.request_id=i.id where i.listing_id=l.id order by i.reference desc limit 1))
      from kissan.offers o join kissan.crop_listings l on l.id=o.listing_id
-     join kissan.users f on f.id=l.farmer_id join kissan.users b on b.id=o.buyer_id where o.id=$1`, [offerId])
+     join kissan.users f on f.id=l.farmer_id join kissan.users b on b.id=o.buyer_id where o.id=$1`, [offerId, agreementTemplateVersion])
 }
 
 async function reauthenticate(user: Actor, input: z.infer<typeof consent>) {

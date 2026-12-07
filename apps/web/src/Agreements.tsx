@@ -1,4 +1,5 @@
 import { maximumPasswordLength } from '../../../packages/shared/accounts.js'
+import { agreementPlatformTerms, agreementTemplateVersion, agreementTermLabels } from '../../../packages/shared/agreement-terms.js'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Rate, ReportIssue } from './Feedback'
@@ -10,17 +11,12 @@ type Agreement = {
   document_hash: string | null; order_status: string | null; order_id: string | null; order_reference: string | null
   document: {
     farmer: string; buyer: string; crop: string; variety: string; quantity: string; unit: string
-    unitPrice: string; total: string; inspection: string | null; delivery?: Record<string,string>
+    unitPrice: string; total: string; inspection: string | null; delivery?: Record<string,string>; templateVersion?: string
   }
   receipt: { order: string; total: string } | null;
 }
 
-const shipping = [
-  ['destination', 'Delivery location', 'ترسیل کا مقام'], ['deadline', 'Delivery deadline', 'ترسیل کی آخری تاریخ'],
-  ['responsibility', 'Delivery responsibilities', 'ترسیل کی ذمہ داریاں'], ['method', 'External payment method', 'بیرونی ادائیگی کا طریقہ'],
-  ['quality', 'Quality conditions', 'معیار کی شرائط'], ['cancellation', 'Cancellation conditions', 'منسوخی کی شرائط'],
-  ['resolution', 'Dispute resolution terms', 'تنازع حل کرنے کی شرائط'],
-]
+const requiredTerms = new Set(['destination', 'deadline', 'responsibility', 'method', 'quality', 'cancellation', 'resolution'])
 const statuses: Record<string, [string, string]> = {
   awaiting_buyer: ['Awaiting buyer acceptance', 'خریدار کی منظوری کا انتظار'],
   awaiting_farmer: ['Awaiting farmer acceptance', 'کسان کی منظوری کا انتظار'],
@@ -38,6 +34,7 @@ function Sign({ item, t, pending, post }: {
 }) {
   const buyer = item.is_buyer && item.status === 'awaiting_buyer'
   if (!(buyer || (item.is_farmer && item.status === 'awaiting_farmer'))) return null
+  const fields = agreementTermLabels.filter(([key]) => item.document.templateVersion === agreementTemplateVersion || requiredTerms.has(key))
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
@@ -46,12 +43,14 @@ function Sign({ item, t, pending, post }: {
     const saved = await post('/agreements/' + item.id + '/accept', {
       name: data.get('name'), cnic: data.get('cnic'), password: data.get('password'),
       accepted: data.has('accepted'), hash: item.document_hash || undefined,
-      delivery: buyer ? Object.fromEntries(shipping.map(([key]) => [key, data.get(key)])) : undefined,
+      delivery: buyer ? Object.fromEntries(fields.map(([key]) => [key, String(data.get(key) ?? '').trim()]).filter(([, value]) => value)) : undefined,
     })
     if (saved) form.reset()
   }
   return <form onSubmit={submit}>
-    {buyer && shipping.map(([key,en,ur]) => <label key={key}>{t(en,ur)}<input name={key} required type={key === 'deadline' ? 'date' : 'text'} /></label>)}
+    {buyer && fields.map(([key,en,ur]) => <label key={key}>{t(en,ur)}
+      <input name={key} required={requiredTerms.has(key)} maxLength={600} type={key === 'deadline' ? 'date' : 'text'} />
+    </label>)}
     <label>{t('Registered name', 'رجسٹرڈ نام')}<input required name="name" autoComplete="name" /></label>
     <label>{t('Registered CNIC', 'رجسٹرڈ شناختی کارڈ')}<input required dir="ltr" inputMode="numeric" name="cnic" /></label>
     <label>{t('Eight-digit password', 'آٹھ ہندسوں کا پاس ورڈ')}<input required type="password" dir="ltr" name="password"
@@ -115,8 +114,10 @@ export function Agreements({ t, userId }: { t: Translate; userId: string }) {
             <p>مقدار: {doc.quantity} {doc.unit === 'maund' ? 'من' : 'کلوگرام'} · فی اکائی قیمت: {doc.unitPrice} روپے</p>
             <p>کل رقم: {doc.total} روپے</p>
             {doc.inspection && <p>معائنہ رپورٹ: IN-{doc.inspection}</p>}
-            {doc.delivery && shipping.map(([key,,ur]) => <p key={key}>{ur}: {doc.delivery?.[key]}</p>)}
-            <p>فریقین اپنے رجسٹرڈ اکاؤنٹس کے مطابق منظوری درج کرتے ہیں۔ ادائیگی فریقین براہ راست طے کرتے ہیں۔</p>
+            {doc.delivery && agreementTermLabels.map(([key,,ur]) => doc.delivery?.[key] && <p key={key}>{ur}: {doc.delivery[key]}</p>)}
+            {doc.templateVersion === agreementTemplateVersion
+              ? <p>{agreementPlatformTerms[1]}</p>
+              : <p>فریقین اپنے رجسٹرڈ اکاؤنٹس کے مطابق منظوری درج کرتے ہیں۔ ادائیگی فریقین براہ راست طے کرتے ہیں۔</p>}
           </div>
           {item.status === 'active' && <a className="document-link" href={'/api/documents/agreement/' + item.id}
             download>{t('Download Urdu agreement PDF', 'اردو معاہدے کی پی ڈی ایف ڈاؤن لوڈ کریں')}</a>}

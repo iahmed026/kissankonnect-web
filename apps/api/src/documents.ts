@@ -4,6 +4,7 @@ import { chromium } from 'playwright'
 import { z } from 'zod'
 import { database, HttpError } from './database.js'
 import { privatePhotos } from './photos.js'
+import { agreementPlatformTerms, agreementTemplateVersion, agreementTermLabels } from '../../../packages/shared/agreement-terms.js'
 
 type Fields = [string, unknown][]
 type Actor = {id:string;role:string}
@@ -88,16 +89,22 @@ type Kind = keyof typeof config
 
 function agreementDocument(row:Record<string,unknown>):Document {
   const document = row.document as Record<string,unknown>
-  const delivery = document.delivery as Record<string,unknown>
+  const delivery = (document.delivery ?? {}) as Record<string,unknown>
+  const v4 = document.templateVersion === agreementTemplateVersion
+  const terms: Fields = v4
+    ? agreementTermLabels.filter(([key]) => delivery[key] !== undefined).map(([key,,label]) => [label, delivery[key]])
+    : Object.entries(deliveryLabels).map(([key,label]) => [label, delivery[key]])
   return {
     reference:'AG-'+row.reference, object_path:row.object_path as string|null, title:'اناج کی خریداری کا معاہدہ',
     fields:[
       ['تاریخ',date(row.created_at as Date)], ['کسان',document.farmer],['خریدار',document.buyer],
+      ...(v4 ? [['معاہدے کا نسخہ', document.templateVersion] satisfies [string, unknown]] : []),
       ['فصل',crops[String(document.crop)]],['قسم',document.variety],
       ['مقدار',String(document.quantity)+' '+(document.unit==='maund'?'من':'کلوگرام')],
       ['فی اکائی قیمت',String(document.unitPrice)+' PKR'],['کل رقم',String(document.total)+' PKR'],
       ['معائنہ رپورٹ',document.inspection?'IN-'+String(document.inspection):'—'],
-      ...Object.entries(deliveryLabels).map(([key,label]):[string,unknown]=>[label,delivery[key]]),
+      ...terms,
+      ...(v4 ? [['پلیٹ فارم کا کردار', agreementPlatformTerms[1]] satisfies [string, unknown]] : []),
       ['خریدار کی منظوری',date(row.buyer_accepted as Date)],['کسان کی منظوری',date(row.farmer_accepted as Date)],
       ['دستاویز کی شناخت',row.document_hash],
     ],

@@ -191,13 +191,19 @@ try {
   await call('/offers/'+offer.id,204,{cookie:buyerCookie,values:{action:'accept',revision:2}})
   const {data:[draft]}=await call('/agreements',200,{cookie:buyerCookie})
   const address={destination:'Test delivery city',deadline:'2027-03-20',responsibility:'Buyer collects',
-    method:'Cash on delivery',quality:'Per inspection report',cancellation:'By mutual agreement',resolution:'Contact administrator'}
+    method:'Cash on delivery',quality:'Per inspection report',cancellation:'By mutual agreement',resolution:'Resolve directly',
+    quantityTolerance:'Weigh at the collection site',packaging:'40 kg sacks',inspection:'Inspect before loading',
+    transportCosts:'Buyer pays freight and assumes risk at pickup',deliveryExceptions:'Call to reschedule if access is blocked',
+    paymentSchedule:'Full payment at pickup',additionalConditions:'Bring weighing slip'}
+  assert.equal(draft.document.templateVersion,'4.0')
   const acceptance='/agreements/'+draft.id+'/accept'
   await call(acceptance,204,{cookie:buyerCookie,values:{...buyer,password:pin,accepted:true,delivery:address}})
   const {data:[review]}=await call('/agreements',200,{cookie:farmerCookie})
+  assert.deepEqual(review.document.delivery,address)
   await call(acceptance,204,{cookie:farmerCookie,values:{...farmer,password:pin,accepted:true,hash:review.document_hash}})
   await call('/offers/'+offer.id,409,{cookie:farmerCookie,values:{action:'cancel',revision:3}})
   const {data:[active]}=await call('/agreements',200,{cookie:buyerCookie})
+  assert.equal(active.document_hash,review.document_hash)
   const order='/orders/'+active.order_id+'/action'
   await call(order,409,{cookie:buyerCookie,values:{action:'payment_received',confirmed:true}})
   await call(order,204,{cookie:buyerCookie,values:{action:'buyer_confirmed',confirmed:true}})
