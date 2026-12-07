@@ -57,7 +57,7 @@ try {
     SESSION_SECRET: randomBytes(32).toString('hex'), DATA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     CNIC_LOOKUP_KEY: randomBytes(32).toString('hex'), GEMINI_API_KEY: 'fixture', GEMINI_MODEL: 'fixture',
     SUPABASE_URL: 'https://integration-storage.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
-    FARMER_MARKET_RATES_URL:'https://integration-markets.invalid',FARMER_OPEN_METEO:'false',
+    FARMER_MARKET_RATES_URL:'https://integration-markets.invalid',FARMER_OPEN_METEO:'false',OPENAI_API_KEY:'fixture',
     KK_FAIL_PHOTO: (await sharp(png(40)).flatten({background:'#ffffff'}).jpeg({quality:82}).toBuffer()).toString('base64'),
   }
   const administrator = { name:'Integration Administrator',cnic:'9999999999990' }
@@ -281,6 +281,14 @@ try {
   assert.equal(completed.order_status,'completed')
   assert.equal(completed.receipt.total,'69000.00')
   const farmerAccount=(await call('/auth/session',200,{cookie:farmerCookie})).data
+  await call('/assistant/voice',403,{cookie:buyerCookie,values:{sdp:'v=0'}})
+  await call('/assistant/voice',400,{cookie:farmerCookie,values:{sdp:'invalid'}})
+  const voice=await fetch(origin+'/api/assistant/voice',{method:'POST',
+    headers:{Cookie:farmerCookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({sdp:'v=0'})})
+  assert.equal(voice.status,200)
+  assert.match(voice.headers.get('content-type'),/^application\/sdp/)
+  assert.equal(await voice.text(),'v=0')
+  await call('/assistant/voice',429,{cookie:farmerCookie,values:{sdp:'v=0'}})
   const ask=async values=>{
     await database.query("delete from kissan.login_limits where scope=$1",['assistant:'+farmerAccount.id])
     return (await call('/assistant',200,{cookie:farmerCookie,values})).data

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { compressPhoto } from './photo'
+import { useRealtimeFarmerVoice } from './useRealtimeFarmerVoice'
 import { estimateInput, estimateProfit, expenseDraft, listingPatch, listingRequired } from '../../../packages/shared/farmer-assistant'
 import type { ListingPatch, Topic } from '../../../packages/shared/farmer-assistant'
 
@@ -18,12 +18,6 @@ type Recognition = {
   onerror:(()=>void)|null;onend:(()=>void)|null
 }
 type SpeechWindow = Window & {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition}
-const topicLabels:Labels={
-  auto:['Choose automatically','خود منتخب کریں'],guidance:['Crop planning and care','فصل کی منصوبہ بندی اور دیکھ بھال'],
-  listing:['Crop listing','فصل کی فہرست'],bids:['Bids','بولیاں'],agreements:['Agreements, delivery and payments','معاہدے، ترسیل اور ادائیگی'],
-  expenses:['Expenses and profitability','اخراجات اور منافع'],market:['Market rates','منڈی کے نرخ'],weather:['Weather','موسم'],
-  support:['Agricultural services','زرعی خدمات'],
-}
 const fields:Labels={
   crop:['Crop','فصل'],variety:['Variety','قسم'],harvestDate:['Harvest date','کٹائی کی تاریخ'],quantity:['Quantity','مقدار'],
   unit:['Unit','اکائی'],unitPrice:['Price per unit (PKR)','فی اکائی قیمت (روپے)'],locationLabel:['Location','مقام'],
@@ -153,7 +147,8 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
   farmer:boolean;userId:string;language:string;t:T;prepare:(value:Prepared)=>void;draft:ListingPatch;visible:boolean;
   setVisible:(visible:boolean)=>void;voiceRequest:number
 }) {
-  const [chatLanguage,setChatLanguage]=useState(language)
+  const [selectedLanguage,setChatLanguage]=useState(language)
+  const chatLanguage=farmer?'ur':selectedLanguage
   const tr:T=(en,ur)=>chatLanguage==='ur'?ur:en
   const [topic,setTopic]=useState<Topic>('auto')
   const [message,setMessage]=useState('')
@@ -164,11 +159,13 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
     catch { return {} }
   })
   const [history,setHistory]=useState<Turn[]>([])
-  const [photo,setPhoto]=useState<File|null>(null)
   const [reviewNote,setReviewNote]=useState('')
   const [feedback,setFeedback]=useState('')
   const [busy,setBusy]=useState(false)
   const [recording,setRecording]=useState(false)
+  const realtime=useRealtimeFarmerVoice(send,setFeedback)
+  const conversation=realtime.state!=='idle'
+  const requestPending=useRef(false)
   const [expenseRecords,setExpenseRecords]=useState<{id:string;crop:string;season:string;category:string;amount:string;spent_on:string}[]|null>(null)
   const recognizer=useRef<Recognition|null>(null)
   const speak=useRef<HTMLButtonElement>(null)
@@ -193,15 +190,28 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
   },[voiceRequest])
   useEffect(()=>{
     if(!visible) {
-      recognizer.current?.abort()
-      window.speechSynthesis?.cancel()
+      stopVoice()
     }
   },[visible])
-  useEffect(()=>()=>recognizer.current?.abort(),[])
+  useEffect(()=>()=>{
+    const current=recognizer.current
+    recognizer.current=null
+    current?.abort()
+    window.speechSynthesis?.cancel()
+  },[])
   useEffect(()=>{if(visible&&history.length)chatEnd.current?.scrollIntoView?.({block:'end'})},[visible,history.length])
   function close() {
+    stopVoice()
     setVisible(false)
     opener.current?.focus()
+  }
+  function stopVoice() {
+    realtime.stop()
+    setRecording(false)
+    const current=recognizer.current
+    recognizer.current=null
+    current?.abort()
+    window.speechSynthesis?.cancel()
   }
   function voice() {
     if(!Speech||recognizer.current) return
@@ -216,30 +226,29 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
         setMessage([initial,words].filter(Boolean).join(' ').slice(0,1500))
         transcript.current?.focus()
       }
-      recordingTool.onerror=()=>setFeedback(tr('Microphone input failed. You can type instead.','مائیک دستیاب نہیں۔ آپ لکھ سکتے ہیں۔'))
-      recordingTool.onend=()=>{recognizer.current=null;setRecording(false)}
+      recordingTool.onerror=()=>{
+        if(recognizer.current!==recordingTool) return
+        stopVoice()
+        setFeedback(tr('Microphone input failed. You can type instead.','مائیک دستیاب نہیں۔ آپ لکھ سکتے ہیں۔'))
+      }
+      recordingTool.onend=()=>{
+        if(recognizer.current!==recordingTool) return
+        recognizer.current=null
+        setRecording(false)
+      }
       setRecording(true)
       recordingTool.start()
-    } catch {recognizer.current=null;setRecording(false);setFeedback(tr('Microphone input failed. You can type instead.','مائیک دستیاب نہیں۔ آپ لکھ سکتے ہیں۔'))}
+    } catch {stopVoice();setFeedback(tr('Microphone input failed. You can type instead.','مائیک دستیاب نہیں۔ آپ لکھ سکتے ہیں۔'))}
   }
-  async function ask(e:FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if(busy||recording) return
-    const form=new FormData(e.currentTarget)
-    const sent=message.trim()
-    if(sent.length<2) return
+  async function send(value:string) {
+    const sent=value.trim()
+    if(requestPending.current||sent.length<2) return
+    requestPending.current=true
     setBusy(true)
     setFeedback('')
     try {
-      const options=Object.fromEntries(['crop','district','reference','season'].map(key=>[key,read(form,key)]).filter(([,value])=>value))
-      const photoData=photo?await compressPhoto(photo).then(blob=>new Promise<string>((resolve,reject)=>{
-        const reader=new FileReader()
-        reader.onload=()=>resolve(String(reader.result).split(',')[1]??'')
-        reader.onerror=reject
-        reader.readAsDataURL(blob)
-      })):undefined
       const response=await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-        message:sent,language:chatLanguage,topic,options,draft:{...draft,...proposed},photo:photoData,
+        message:sent,language:chatLanguage,topic,draft:{...draft,...proposed},
       })})
       if(!response.ok) {
         setFeedback(response.status===429?tr('Wait a moment, then try again.','کچھ دیر بعد دوبارہ کوشش کریں۔'):
@@ -247,16 +256,16 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
         return
       }
       const data=await response.json() as Answer
-      setHistory([...turns,{id:crypto.randomUUID(),message:sent,reply:data.text,language:chatLanguage}].slice(-30))
+      const turn={id:crypto.randomUUID(),message:sent,reply:data.text,language:chatLanguage}
+      setHistory(previous=>[...(previous.length?previous:turns),turn].slice(-30))
       setAnswer(data)
+      if(topic==='listing') setTopic('auto')
       if (Object.keys(data.patch).length) setProposed(previous=>({...previous,...data.patch}))
       setReviewNote(data.note??'')
       setMessage('')
-      setPhoto(null)
-      const file=transcript.current?.form?.elements.namedItem('photo')
-      if(file instanceof HTMLInputElement) file.value=''
-    } catch {setFeedback(tr('Could not send the question or photo. Check your connection and image.','سوال یا تصویر نہیں بھیجی جا سکی۔ کنکشن اور تصویر چیک کریں۔'))}
-    finally {setBusy(false)}
+      return data.text
+    } catch {setFeedback(tr('Could not send the question. Check your connection.','سوال نہیں بھیجا جا سکا۔ کنکشن چیک کریں۔'))}
+    finally {requestPending.current=false;setBusy(false)}
   }
   function listen(text:string,l:string) {
     if(!('speechSynthesis' in window)) return
@@ -277,23 +286,23 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
   const missing=listingRequired.filter(field=>!review[field])
   return <>
     <button ref={opener} className="workspace-assistant" type="button" aria-expanded={visible}
-      onClick={()=>visible?close():setVisible(true)}>{farmer?t('AI Farmer Assistant','زرعی معاون'):t('AI assistant','اے آئی معاون')}</button>
+      onClick={()=>visible?close():setVisible(true)}>{farmer?'زرعی معاون':t('AI assistant','اے آئی معاون')}</button>
     {visible&&<section className="assistant panel" role="region" aria-label={farmer?tr('AI Farmer Assistant','زرعی معاون'):tr('AI assistant','اے آئی معاون')}
       dir={chatLanguage==='ur'?'rtl':'ltr'} lang={chatLanguage} onKeyDown={e=>{if(e.key==='Escape')close()}}>
       <div className="assistant-header">
         <h2>{farmer?tr('AI Farmer Assistant','زرعی معاون'):tr('AI assistant','اے آئی معاون')}</h2>
         <button type="button" className="secondary" onClick={close}>{tr('Close chat','گفتگو بند کریں')}</button>
       </div>
-      <label>{tr('Reply and voice language','جواب اور آواز کی زبان')}
+      {!farmer&&<label>{tr('Reply and voice language','جواب اور آواز کی زبان')}
         <select value={chatLanguage} onChange={e=>{recognizer.current?.abort();setChatLanguage(e.target.value)}}>
           <option value="en">English</option><option value="ur">اردو</option>
         </select>
-      </label>
+      </label>}
       <div className="assistant-turns" role="log" aria-label={tr('Conversation','گفتگو')}>
         {turns.map(turn=><div className="assistant-turn" key={turn.id}>
           <p className="assistant-question" dir="auto">{turn.message}</p>
           <p dir="auto">{turn.reply}</p>
-          {'speechSynthesis' in window&&<button type="button" className="secondary" onClick={()=>listen(turn.reply,turn.language??(/[\u0600-\u06ff]/.test(turn.reply)?'ur':'en'))}>
+          {!farmer&&'speechSynthesis' in window&&<button type="button" className="secondary" onClick={()=>listen(turn.reply,turn.language??(/[\u0600-\u06ff]/.test(turn.reply)?'ur':'en'))}>
             {tr('Listen','سنیں')}</button>}
         </div>)}
         <div ref={chatEnd}/>
@@ -324,30 +333,27 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
         {expenseRecords&&<ul>{expenseRecords.map(record=><li key={record.id}><bdi>{translated(record.crop,tr)} · {record.season} · {tr(...categoryLabels[record.category])} · PKR {record.amount} · {record.spent_on}</bdi></li>)}
           {!expenseRecords.length&&<li>{tr('No saved expenses.','کوئی محفوظ اخراجات نہیں۔')}</li>}</ul>}
       </>}
-      <form onSubmit={ask}>
-        {farmer&&<label>{tr('Topic','موضوع')}<select value={topic} onChange={e=>setTopic(e.target.value as Topic)}>
-          {Object.entries(topicLabels).map(([key,label])=><option key={key} value={key}>{tr(...label)}</option>)}
-        </select></label>}
-        {farmer&&['weather','support','market','expenses','bids','agreements'].includes(topic)&&<details className="assistant-source">
-          <summary>{tr('Filter records or set a location','ریکارڈ فلٹر کریں یا مقام منتخب کریں')}</summary>
-          {['weather','support'].includes(topic)&&<label>{tr('District for lookup','تلاش کا ضلع')}<input name="district" maxLength={100}/></label>}
-          {['market','expenses'].includes(topic)&&<label>{tr('Crop','فصل')}<select name="crop"><option value="">{tr('All crops','تمام فصلیں')}</option>
-            {['wheat','rice','maize'].map(crop=><option key={crop} value={crop}>{tr(...cropLabels[crop])}</option>)}</select></label>}
-          {topic==='expenses'&&<label>{tr('Season','موسم')}<input name="season" maxLength={70}/></label>}
-          {['bids','agreements'].includes(topic)&&<label>{tr('Listing or agreement reference number','فصل یا معاہدے کا حوالہ نمبر')}<input name="reference" pattern="[0-9]{1,18}" inputMode="numeric"/></label>}
-        </details>}
-        <label>{tr('Question or editable voice transcript','سوال یا قابل ترمیم صوتی عبارت')}
+      <form onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!recording&&!conversation) void send(message)}}>
+        <label>{farmer?'اپنا سوال لکھیں':tr('Question or editable voice transcript','سوال یا قابل ترمیم صوتی عبارت')}
           <textarea ref={transcript} dir="auto" required value={message} maxLength={1500} onChange={e=>setMessage(e.target.value)}/>
         </label>
-        {farmer&&<label>{tr('Crop photo (optional, sent to Gemini)','فصل کی تصویر (اختیاری، جیمنی کو بھیجی جائے گی)')}
-          <input name="photo" type="file" accept="image/jpeg,image/png" onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>}
         <div className="actions">
-          <button disabled={busy||recording}>{busy?tr('Sending…','بھیجا جا رہا ہے…'):tr('Send','بھیجیں')}</button>
-          {Speech&&<button ref={speak} type="button" className="secondary" disabled={busy} onClick={()=>recording?recognizer.current?.stop():voice()}>
-            {recording?tr('Stop recording','ریکارڈنگ بند کریں'):tr('Tap to speak','بولنے کے لیے دبائیں')}</button>}
+          <button disabled={busy||recording||conversation}>{busy?tr('Sending…','بھیجا جا رہا ہے…'):tr('Send','بھیجیں')}</button>
+          {(farmer||Speech)&&<button ref={speak} type="button" className="secondary" disabled={busy&&!conversation} onClick={()=>{
+            if(farmer) {
+              if(conversation) stopVoice()
+              else void realtime.start()
+            } else if(recording) recognizer.current?.stop()
+            else voice()
+          }}>{farmer?(conversation?'صوتی گفتگو بند کریں':'صوتی گفتگو شروع کریں'):
+            recording?tr('Stop recording','ریکارڈنگ بند کریں'):tr('Tap to speak','بولنے کے لیے دبائیں')}</button>}
         </div>
+        {realtime.state==='connecting'&&<p role="status">صوتی رابطہ قائم ہو رہا ہے۔</p>}
+        {realtime.state==='speaking'&&<p role="status">معاون جواب دے رہا ہے۔ آپ درمیان میں بول سکتے ہیں۔</p>}
+        {realtime.state==='waiting'&&<p role="status">معاون جواب تیار کر رہا ہے۔</p>}
+        {realtime.state==='listening'&&<p role="status">معاون سن رہا ہے۔</p>}
         {recording&&<p role="status">{tr('Microphone is recording.','مائیک ریکارڈ کر رہا ہے۔')}</p>}
-        {!Speech&&<p>{tr('Voice input is unavailable in this browser. You can type instead.','اس براؤزر میں آواز دستیاب نہیں۔ آپ لکھ سکتے ہیں۔')}</p>}
+        {!farmer&&!Speech&&<p>{tr('Voice input is unavailable in this browser. You can type instead.','اس براؤزر میں آواز دستیاب نہیں۔ آپ لکھ سکتے ہیں۔')}</p>}
       </form>
       {feedback&&<p role="status">{feedback}</p>}
     </section>}
