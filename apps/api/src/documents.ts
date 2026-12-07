@@ -29,13 +29,23 @@ const reportLabels: Record<string,string> = {
   observations:'مشاہدات', grade:'تجویز کردہ درجہ', comments:'تبصرے',
 }
 const crops:Record<string,string> = {wheat:'گندم',rice:'چاول',maize:'مکئی'}
+let renderBrowserBusy=false
 
 export async function renderDocument(title:string,reference:string,fields:Fields, photos:{bytes:Buffer;caption:string}[] = [], verificationUrl?:string) {
-  const bytes = await font()
-  const qr = verificationUrl && await QRCode.toDataURL(verificationUrl,{width:250,errorCorrectionLevel:'M'})
+  const onRender=process.platform==='linux' && process.env.RENDER==='true'
+  if (onRender && renderBrowserBusy) throw new HttpError(503,'documents_busy')
+  if (onRender) renderBrowserBusy=true
   let browser
   try {
-    browser = await chromium.launch({headless:true, channel:process.env.KK_BROWSER_CHANNEL})
+    const bytes = await font()
+    const qr = verificationUrl && await QRCode.toDataURL(verificationUrl,{width:250,errorCorrectionLevel:'M'})
+    const channel=process.env.KK_BROWSER_CHANNEL
+    if (onRender && !channel && !process.env.PLAYWRIGHT_BROWSERS_PATH) {
+      const {default: runtime}=await import('@sparticuz/chromium')
+      browser=await chromium.launch({headless:true,executablePath:await runtime.executablePath(),args:runtime.args})
+    } else {
+      browser=await chromium.launch({headless:true,channel})
+    }
     const context = await browser.newContext({javaScriptEnabled:false})
     await context.route('**/*', request => request.abort())
     const page = await context.newPage()
@@ -60,7 +70,10 @@ export async function renderDocument(title:string,reference:string,fields:Fields
       footerTemplate:'<div style="width:100%;text-align:center;color:#4a6558;font-family:Arial;font-size:9px"><span class="pageNumber"></span> / <span class="totalPages"></span></div>',
       margin:{top:'15mm',right:'14mm',bottom:'16mm',left:'14mm'},
     })
-  } finally { await browser?.close() }
+  } finally {
+    try { await browser?.close() }
+    finally { if (onRender) renderBrowserBusy=false }
+  }
 }
 
 const config = {
