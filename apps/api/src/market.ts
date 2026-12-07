@@ -108,10 +108,12 @@ export function market(account: (token: unknown) => Promise<Account>, cookieName
     if (!enabled.rowCount) throw new HttpError(409,'crop_disabled')
     const { rows: [row] } = await database().query(
       `insert into kissan.crop_listings(farmer_id,crop,variety,harvest_date,quantity,unit,unit_price,district,
-       storage_conditions,packaging,description,partial_allowed) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       storage_conditions,packaging,description,partial_allowed,latitude,longitude)
+       values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        returning id,reference::text`,
       [user.id, data.crop, data.variety, data.harvestDate, data.quantity, data.unit, data.unitPrice, data.district,
-        data.storage, data.packaging, data.description, data.partialAllowed])
+        data.storage, data.packaging, data.description, data.partialAllowed,
+        data.location?.latitude ?? null, data.location?.longitude ?? null])
     res.status(201).json(row)
   })
   router.get('/crops/:id/draft',async(req,res)=>{
@@ -119,7 +121,8 @@ export function market(account: (token: unknown) => Promise<Account>, cookieName
     const id=z.uuid().parse(req.params.id)
     const {rows:[record]}=await database().query(
       `select crop,variety,harvest_date::text as "harvestDate",quantity,unit,unit_price as "unitPrice",district,
-       storage_conditions as storage,packaging,description,partial_allowed as "partialAllowed"
+       storage_conditions as storage,packaging,description,partial_allowed as "partialAllowed",
+       latitude::text as latitude, longitude::text as longitude
        from kissan.crop_listings where id=$1 and farmer_id=$2 and status in ('draft','paused')`,[id,user.id])
     if(!record)throw new HttpError(404,'not_found')
     res.json(record)
@@ -143,9 +146,12 @@ export function market(account: (token: unknown) => Promise<Account>, cookieName
       await client.query(
         `update kissan.crop_listings set crop=$2,variety=$3,harvest_date=$4,quantity=$5,unit=$6,unit_price=$7,
          district=$8,storage_conditions=$9,packaging=$10,description=$11,partial_allowed=$12,status='draft',
+         latitude=case when $15 then $13 else latitude end,
+         longitude=case when $15 then $14 else longitude end,
          inspection_revision=inspection_revision+1,published_at=null where id=$1`,
         [id,data.crop,data.variety,data.harvestDate,data.quantity,data.unit,data.unitPrice,data.district,
-          data.storage,data.packaging,data.description,data.partialAllowed])
+          data.storage,data.packaging,data.description,data.partialAllowed,
+          data.location?.latitude ?? null,data.location?.longitude ?? null,data.location !== undefined])
       await client.query("insert into kissan.audit_logs(actor_id,action) values($1,'crop_draft_edited')",[user.id])
     })
     res.json({id})

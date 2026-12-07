@@ -9,6 +9,10 @@ export const cropDraft = z.object({
   unit: z.enum(['kg', 'maund']),
   unitPrice: z.string().regex(/^\d{1,10}(?:\.\d{1,2})?$/).refine(value => Number(value) > 0),
   district: detail, storage: detail, packaging: detail,
+  location: z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+  }).nullable().optional(),
   description: z.string().trim().min(2).max(1500),
   partialAllowed: z.boolean().default(true),
 })

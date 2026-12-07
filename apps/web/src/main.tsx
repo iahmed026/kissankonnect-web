@@ -2,7 +2,7 @@ import { Dashboard, workspaceMenu } from './Dashboard'
 import type { Overview, Role } from './Dashboard'
 import { pakistanLocations } from './pakistanLocations'
 import { maximumPasswordLength, minimumPasswordLength } from '../../../packages/shared/accounts.js'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -105,6 +105,8 @@ function App() {
   const navigate = useNavigate()
   const location = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
+  const signOutDialog = useRef<HTMLDialogElement>(null)
+  const [signingOut, setSigningOut] = useState(false)
 
   useEffect(() => {
     setMenuOpen(false)
@@ -392,6 +394,8 @@ function App() {
     } catch (error) { setFeedback((error as Error).message) }
   }
   async function signOut() {
+    signOutDialog.current?.close()
+    setSigningOut(true)
     try {
       await api('/auth/logout', {})
       cache.setQueryData(['session'], null)
@@ -415,6 +419,7 @@ function App() {
       setAssistantOpen(false)
       setPrepared(null)
     } catch (error) { setFeedback((error as Error).message) }
+    finally { setSigningOut(false) }
     setMenuOpen(false)
   }
   const brand = <><span className="logo-icon" aria-hidden="true">{user ? '🌾' : '🌿'}</span><span className="brand-wordmark"><strong>Kissan<span>Konnect</span></strong>{user && <small>GROW · SELL · PROSPER</small>}</span></>
@@ -461,7 +466,7 @@ function App() {
           <span className="account-avatar" aria-hidden="true">{user.name.slice(0, 1)}</span>
           <span><strong>{user.name}</strong><small>{title}</small></span>
         </Link>
-        <button type="button" className="secondary sidebar-signout" onClick={() => void signOut()}>
+        <button type="button" className="secondary sidebar-signout" disabled={signingOut} onClick={() => signOutDialog.current?.showModal()}>
           <LogOut size={17} /> {t('Sign out', 'لاگ آؤٹ')}
         </button>
       </aside>
@@ -488,7 +493,7 @@ function App() {
           <button className="secondary" onClick={() => void changeLanguage(language === 'ur' ? 'en' : 'ur')}>
             <Languages size={17} /> {t('اردو', 'English')}
           </button>}
-        {user && <button type="button" className="secondary workspace-signout" onClick={() => void signOut()}>
+        {user && <button type="button" className="secondary workspace-signout" disabled={signingOut} onClick={() => signOutDialog.current?.showModal()}>
           <LogOut size={17} /> {t('Sign out', 'لاگ آؤٹ')}
         </button>}
       </div>
@@ -559,6 +564,14 @@ function App() {
           </div>
         </div>}
     </main>
+    {user && <dialog ref={signOutDialog} className="signout-dialog" aria-labelledby="signout-title" aria-describedby="signout-description">
+      <h2 id="signout-title">{t('Sign out of KissanKonnect?', 'کسان کنیکٹ سے لاگ آؤٹ کریں؟')}</h2>
+      <p id="signout-description">{t('You’ll need to sign in again to access your dashboard.', 'اپنے ڈیش بورڈ تک رسائی کے لیے آپ کو دوبارہ لاگ اِن کرنا ہوگا۔')}</p>
+      <div className="actions">
+        <button type="button" className="secondary" autoFocus onClick={() => signOutDialog.current?.close()}>{t('Stay on page', 'صفحے پر رہیں')}</button>
+        <button type="button" onClick={() => void signOut()}>{t('Sign out', 'لاگ آؤٹ')}</button>
+      </div>
+    </dialog>}
   </div>
 }
 
