@@ -3,7 +3,7 @@ import { agreementPlatformTerms, agreementTemplateVersion, agreementTermLabels }
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Rate, ReportIssue } from './Feedback'
-import { ManagedAgreement } from './AgreementFulfillment'
+import { ManagedAgreement, termsValidationMessage } from './AgreementFulfillment'
 import type { ManagedItem } from './AgreementFulfillment'
 import { managedAgreementTemplate } from '../../../packages/shared/agreement-fulfillment.js'
 import type { FormEvent } from 'react'
@@ -75,6 +75,7 @@ export function Agreements({ t, userId, role }: { t: Translate; userId: string; 
     },
   })
   async function post(path: string, input: unknown) {
+    const savesTerms=path.endsWith('/versions')
     setPending(true)
     setFeedback('')
     try {
@@ -83,12 +84,27 @@ export function Agreements({ t, userId, role }: { t: Translate; userId: string; 
       })
       if (!response.ok) {
         const error = await response.json().catch(() => ({}))
-        setFeedback(error.error === 'identity_mismatch' ?
+        if (savesTerms && error.error === 'invalid_input') {
+          const field=Array.isArray(error.fields)?String(error.fields[0]??'').split('.')[1]??'':''
+          setFeedback(termsValidationMessage(field,t))
+        } else if (savesTerms && error.error === 'invalid_advance') {
+          setFeedback(t('The advance cannot exceed the amount due to the farmer.','پیشگی رقم کسان کی واجب الادا رقم سے زیادہ نہیں ہو سکتی۔'))
+        } else if (savesTerms && error.error === 'agreement_changed') {
+          setFeedback(t('The agreement changed while you were editing. Refresh and review the latest version before saving.','ترمیم کے دوران معاہدہ بدل گیا۔ دوبارہ محفوظ کرنے سے پہلے تازہ نسخہ دیکھیں۔'))
+        } else if (savesTerms && response.status === 401) {
+          setFeedback(t('Your session expired. Sign in again before saving agreement terms.','آپ کا سیشن ختم ہو گیا۔ شرائط محفوظ کرنے سے پہلے دوبارہ سائن ان کریں۔'))
+        } else if (savesTerms && error.error === 'invalid_origin') {
+          setFeedback(t('Open the main KissanKonnect site before saving agreement terms.','شرائط محفوظ کرنے کے لیے کسان کنیکٹ کی مرکزی ویب سائٹ کھولیں۔'))
+        } else if (savesTerms && response.status >= 500) {
+          setFeedback(t('The server could not save your terms. Your entries are still in the form. Try saving again in a moment.',
+            'سرور شرائط محفوظ نہیں کر سکا۔ آپ کی تفصیلات فارم میں موجود ہیں۔ کچھ دیر بعد دوبارہ محفوظ کریں۔'))
+        } else setFeedback(error.error === 'identity_mismatch' ?
           t('Use the name, CNIC and password registered to your account.', 'اپنے اکاؤنٹ کا رجسٹرڈ نام، شناختی کارڈ اور پاس ورڈ استعمال کریں۔') :
           t('The request failed. Review the details and try again.', 'درخواست ناکام رہی۔ تفصیلات دیکھ کر دوبارہ کوشش کریں۔'))
         return false
       }
       await query.refetch()
+      if(savesTerms) setFeedback(t('Terms saved for review. Both parties can now review and accept this version.','شرائط جائزے کے لیے محفوظ ہیں۔ دونوں فریق اب اس نسخے کا جائزہ لے کر قبول کر سکتے ہیں۔'))
       return true
     } catch {
       setFeedback(t('Connection lost. Refresh the agreement before retrying.', 'کنکشن منقطع ہے۔ دوبارہ کوشش سے پہلے معاہدہ تازہ کریں۔'))

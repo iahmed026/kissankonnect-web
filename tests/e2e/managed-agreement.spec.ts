@@ -54,3 +54,42 @@ test('public agreement verification renders in English and Urdu', async ({ page 
   await expect(page.getByRole('heading', { name: 'معاہدے کی تصدیق' })).toBeVisible()
   await expect(page.getByText('ہاں', { exact: true })).toBeVisible()
 })
+
+test('buyer gets an actionable shared transport error, then saves corrected terms for review', async ({page}) => {
+  let stored: Record<string,unknown> | undefined
+  await page.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname
+    if(path==='/api/auth/session') return route.fulfill({json:{id:'buyer-fixture',name:'Buyer',role:'buyer',language:'en'}})
+    if(path==='/api/marketplace/settings') return route.fulfill({json:{supported_crops:['wheat']}})
+    if(path.endsWith('/versions')){
+      stored=route.request().postDataJSON()
+      return route.fulfill({status:201,json:{version:1}})
+    }
+    if(path==='/api/agreements') return route.fulfill({json:[{
+      id,reference:'2',created_at:'2026-12-07T00:00:00Z',status:'awaiting_buyer',is_buyer:true,is_farmer:false,
+      document:{templateVersion:'managed-v1',farmer:'Farmer',buyer:'Buyer',crop:'wheat',variety:'Test wheat',
+        quantity:'20',unit:'kg',total:'2000.00',unitPrice:'100.00',bidId:id,farmerRecord:{address:'Test farm'}},
+      versions:stored?[{version:1,terms:stored.terms,issued_at:null,signatures:[]}]:[],ledger:[],disputes:[],
+    }]})
+    return route.fulfill({json:[]})
+  })
+  await page.goto('/buyer#agreements')
+  await page.locator('summary').filter({hasText:/^AG-2/}).click()
+  await page.getByText('Enter agreement terms',{exact:true}).click()
+  await page.getByLabel('Expected date').fill('2027-03-20')
+  await page.getByLabel('Agreed grade or quality').fill('Grade 1')
+  await page.getByLabel('Off-platform payment method').fill('Bank transfer')
+  await page.getByLabel('Payment deadline').fill('2027-03-20')
+  await page.getByLabel('Who will pay transport charges?').selectOption('shared')
+  await page.getByLabel('Transport charges (PKR)').fill('100')
+  await page.getByLabel('Farmer share (PKR)').fill('40')
+  await page.getByLabel('Buyer share (PKR)').fill('50')
+  await page.getByRole('button',{name:'Save terms for review'}).click()
+  await expect(page.getByRole('alert')).toContainText('Together they must equal the total transport charge.')
+  expect(stored).toBeUndefined()
+  await page.getByLabel('Buyer share (PKR)').fill('60')
+  await page.getByRole('button',{name:'Save terms for review'}).click()
+  await expect(page.getByText('Terms saved for review.',{exact:false})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Version 1 · Pending acceptance'})).toBeVisible()
+  expect(stored).toMatchObject({baseVersion:0,terms:{transport:'100',farmerShare:'40',buyerShare:'60'}})
+})

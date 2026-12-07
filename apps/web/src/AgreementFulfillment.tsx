@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { agreementAmount, decimal, scaled } from '../../../packages/shared/agreement-fulfillment.js'
+import { agreementAmount, decimal, managedTerms, scaled } from '../../../packages/shared/agreement-fulfillment.js'
 import type { FulfillmentAction, ManagedTerms } from '../../../packages/shared/agreement-fulfillment.js'
 import { optionLabels, partyLabels, provisions, termRows, pkr, totalAgreementAmount } from '../../../packages/shared/agreement-display.js'
 import type { Bilingual } from '../../../packages/shared/agreement-display.js'
@@ -43,6 +43,28 @@ const paymentPurposes: Record<string,Bilingual> = {
 const amountPattern='[0-9]+(\\.[0-9]{1,2})?'
 const quantityPattern='[0-9]+(\\.[0-9]{1,3})?'
 
+export function termsValidationMessage(field:string,t:Translate) {
+  const labels:Record<string,Bilingual> = {
+    address:['a delivery or pickup address','ترسیل یا وصولی کا پتہ'],
+    expectedDate:['an expected delivery or pickup date','ترسیل یا وصولی کی متوقع تاریخ'],
+    quality:['an agreed grade or quality of at least two characters','کم از کم دو حروف میں طے شدہ معیار'],
+    paymentMethod:['an off-platform payment method','براہ راست ادائیگی کا طریقہ'],
+    paymentDeadline:['a payment deadline','ادائیگی کی آخری تاریخ'],
+    transport:['valid transport charges in PKR','روپے میں درست ٹرانسپورٹ اخراجات'],
+    advance:['a valid advance in PKR','روپے میں درست پیشگی رقم'],
+    paymentReference:['a payment reference of 160 characters or fewer','زیادہ سے زیادہ 160 حروف پر مشتمل ادائیگی کا حوالہ'],
+    arranger:['who will arrange transportation','ٹرانسپورٹ کے انتظام کی ذمہ داری'],
+    payer:['who will pay the transport charges','ٹرانسپورٹ کے اخراجات کی ذمہ داری'],
+    charges:['a description, amount and recipient for every additional charge','ہر اضافی خرچ کی تفصیل، رقم اور وصول کنندہ'],
+  }
+  if (field==='farmerShare' || field==='buyerShare') return t(
+    'Enter both transport shares in PKR. Together they must equal the total transport charge.',
+    'ٹرانسپورٹ کے دونوں حصے روپے میں درج کریں۔ ان کا مجموعہ کل ٹرانسپورٹ خرچ کے برابر ہونا چاہیے۔')
+  const label=labels[field]
+  return label ? t('Check '+label[0]+'.','درست کریں: '+label[1]+'۔') :
+    t('Check the required agreement terms and PKR amounts.','معاہدے کی ضروری شرائط اور روپے میں درج رقوم چیک کریں۔')
+}
+
 function Input({name,label,type='text',value,pattern,required=true,autoComplete}:{
   name:string; label:string; type?:string; value?:string; pattern?:string; required?:boolean; autoComplete?:string
 }) {
@@ -57,6 +79,7 @@ function TermsForm({ item,t,post,pending,version }:{
   const [option,setOption]=useState<ManagedTerms['option']>(existing?.option??'farm_pickup')
   const [payer,setPayer]=useState<ManagedTerms['payer']>(existing?.payer??'buyer')
   const [charges,setCharges]=useState<string[]>(()=>existing?.charges.map(()=>crypto.randomUUID())??[])
+  const [error,setError]=useState('')
   return <form onSubmit={async event=>{
     event.preventDefault()
     const form=new FormData(event.currentTarget)
@@ -64,7 +87,20 @@ function TermsForm({ item,t,post,pending,version }:{
     const terms={...Object.fromEntries(fields.map(name=>[name,text(form,name)])),option,payer,
       ...(payer==='shared'?{farmerShare:text(form,'farmerShare'),buyerShare:text(form,'buyerShare')}:{}),
       charges:charges.map(key=>({label:text(form,key+'-label'),amount:text(form,key+'-amount'),recipient:text(form,key+'-recipient')}))}
-    await post('/agreements/'+item.id+'/versions',{baseVersion:version?.version??0,terms})
+    const parsed=managedTerms.safeParse(terms)
+    if(!parsed.success) {
+      const field=String(parsed.error.issues[0]?.path[0]??'')
+      setError(termsValidationMessage(field,t))
+      const target=event.currentTarget.elements.namedItem(field)
+      if(target instanceof HTMLElement) target.focus()
+      return
+    }
+    if(scaled(parsed.data.advance,2)>agreementAmount(item.document.total,parsed.data)) {
+      setError(t('The advance cannot exceed the amount due to the farmer.','پیشگی رقم کسان کی واجب الادا رقم سے زیادہ نہیں ہو سکتی۔'))
+      return
+    }
+    setError('')
+    await post('/agreements/'+item.id+'/versions',{baseVersion:version?.version??0,terms:parsed.data})
   }}>
     <label>{t('Delivery option','ترسیل کا طریقہ')}<select value={option} onChange={e=>setOption(e.target.value as ManagedTerms['option'])}>
       {Object.entries(optionLabels).map(([value,label])=><option key={value} value={value}>{t(...label)}</option>)}
@@ -97,6 +133,7 @@ function TermsForm({ item,t,post,pending,version }:{
       <button type="button" className="secondary" onClick={()=>setCharges(charges.filter(id=>id!==key))}>{t('Remove charge','اخراجات ہٹائیں')}</button>
     </fieldset>)}
     {charges.length<10&&<button className="secondary" type="button" onClick={()=>setCharges([...charges,crypto.randomUUID()])}>{t('Add charge','اخراجات شامل کریں')}</button>}
+    {error&&<p role="alert">{error}</p>}
     <button disabled={pending}>{t('Save terms for review','جائزے کے لیے شرائط محفوظ کریں')}</button>
   </form>
 }
