@@ -557,9 +557,6 @@ function App() {
             <strong>KissanKonnect</strong>
           </aside>
           <div className="auth-market-form">
-            <div className="auth-grain-strip" aria-hidden="true">
-              {['wheat', 'maize', 'rice'].map(grain => <img key={grain} src={'/art/' + grain + '-1.webp'} alt="" />)}
-            </div>
           <Routes>
           <Route path="/register" element={authForm(true)} />
           <Route path="/login" element={authForm(false)} />

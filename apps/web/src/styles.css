@@ -187,14 +187,6 @@ body { min-width: 0; font-size: 15px; }
 }
 .auth-market-rail svg { color: #edbc52; }
 .auth-market-form { min-width: 0; }
-.auth-grain-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  height: clamp(65px, 10vw, 142px);
-  background: var(--auth-paper);
-}
-.auth-grain-strip img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
 .auth-page .auth-card h1 { font: 400 clamp(32px, 4vw, 53px)/1.08 "Instrument Serif", Georgia, serif; }
 :root[lang=ur] .auth-page .auth-card h1 { font: 600 clamp(23px, 3vw, 36px)/1.9 "Noto Nastaliq Urdu", system-ui, sans-serif; }
 .auth-page .auth-card h1::after { content: ""; display: block; width: 45px; height: 3px; margin-top: 9px; background: #bd8516; }
@@ -256,7 +248,6 @@ body { min-width: 0; font-size: 15px; }
 @media (max-width: 700px) {
   .auth-layout { grid-template-columns: minmax(0, 1fr); }
   .auth-market-rail { display: none; }
-  .auth-grain-strip { height: 64px; }
   .auth-card input, .auth-card select { font-size: 16px; }
 }
 @media (max-width: 430px) {
