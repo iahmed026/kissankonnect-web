@@ -41,7 +41,10 @@ Use ${language === 'ur' ? 'Urdu' : 'English'} for observations and concrete reta
     const body = await response.json().catch(() => null)
     const providerStatus = typeof body?.error?.status === 'string' && /^[A-Z_]+$/.test(body.error.status)
       ? body.error.status : undefined
-    console.warn('Crop photo screening rejected by Gemini', { model, status: response.status, providerStatus })
+    const message = typeof body?.error?.message === 'string' ? body.error.message : ''
+    const reason = /location|region|country/i.test(message) ? 'location' :
+      /billing|paid tier|payment/i.test(message) ? 'billing' : undefined
+    console.warn('Crop photo screening rejected by Gemini', JSON.stringify({ model, status: response.status, providerStatus, reason }))
     throw new HttpError(503, 'gemini_unavailable')
   }
   try {
