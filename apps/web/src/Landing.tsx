@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { BrandLogo } from './BrandLogo'
 import './landing.css'
 
 export function Landing({ t, toggleLanguage }: {
@@ -9,8 +10,9 @@ export function Landing({ t, toggleLanguage }: {
     <picture className="landing-art">
       <source media="(max-width: 600px)" srcSet="/art/landing-phone.webp" width={941} height={1672} />
       <source media="(max-width: 1024px)" srcSet="/art/landing-tablet.webp" width={1254} height={1254} />
-      <img src="/art/landing-desktop.webp" width={1600} height={900} fetchPriority="high" alt="KissanKonnect" />
+      <img src="/art/landing-desktop.webp" width={1600} height={900} fetchPriority="high" alt="" />
     </picture>
+    <div className="landing-brand"><BrandLogo /></div>
     <button type="button" className="landing-language" onClick={toggleLanguage}>{t('اردو', 'English')}</button>
     <section className="landing-intro" aria-labelledby="landing-title">
       <h1 id="landing-title">{t('Pakistan’s grain marketplace', 'پاکستان کی اناج منڈی')}</h1>

@@ -1,4 +1,5 @@
 import { Dashboard, workspaceMenu } from './Dashboard'
+import { BrandLogo } from './BrandLogo'
 import type { Overview, Role } from './Dashboard'
 import { pakistanLocations } from './pakistanLocations'
 import { maximumPasswordLength, minimumPasswordLength } from '../../../packages/shared/accounts.js'
@@ -429,7 +430,7 @@ function App() {
     finally { setSigningOut(false) }
     setMenuOpen(false)
   }
-  const brand = <><span className="logo-icon" aria-hidden="true">{user ? '🌾' : '🌿'}</span><span className="brand-wordmark"><strong>Kissan<span>Konnect</span></strong>{user && <small>GROW · SELL · PROSPER</small>}</span></>
+  const brand = <BrandLogo />
   function openVoiceListing() {
     setAssistantOpen(true)
     setMenuOpen(false)
@@ -518,7 +519,7 @@ function App() {
       </div>
     </header>
     {user && <div className="workspace-strip">
-      <span>{t('KissanKonnect marketplace', 'کسان کنیکٹ منڈی')}</span>
+      <span className="workspace-strip-brand"><BrandLogo />{t('Marketplace', 'منڈی')}</span>
       <Link to="#notifications">{t('Notifications', 'اطلاعات')}{unread > 0 ? ' (' + unread + ')' : ''}</Link>
       <Link to="#profile">{t('My account', 'میرا اکاؤنٹ')}</Link>
     </div>}
@@ -574,8 +575,7 @@ function App() {
         </>} /><Route path="*" element={<Navigate to={'/' + user.role} replace />} /></Routes>
         : <div className="auth-layout">
           <aside className="auth-market-rail" aria-hidden="true">
-            <Wheat size={45} strokeWidth={1.5} />
-            <strong>KissanKonnect</strong>
+            <BrandLogo decorative />
           </aside>
           <div className="auth-market-form">
           <Routes>
