@@ -64,13 +64,15 @@ try {
   const provision = spawn(process.execPath, ['--import','tsx','apps/api/src/provision.ts'], {
     env: { ...runtime, KK_ADMIN_PASSWORD: pin }, stdio: ['pipe','pipe','pipe'],
   })
+  let provisionError = ''
+  provision.stderr.on('data', chunk => { provisionError += chunk })
   // Readline prompts sequentially. Send each line when its prompt arrives.
   provision.stdout.on('data', chunk => {
     if (chunk.toString().includes('Administrator name:')) provision.stdin.write(administrator.name + '\n')
     if (chunk.toString().includes('Administrator CNIC:')) provision.stdin.end(administrator.cnic + '\n')
   })
   const [provisionExit] = await once(provision,'exit')
-  assert.equal(provisionExit,0,'administrator provisioning')
+  assert.equal(provisionExit,0,'administrator provisioning\n' + provisionError)
   processApi = spawn(process.execPath, ['--import','tsx','--import','./tests/integration/providers.mjs','apps/api/src/index.ts'],
     { env:runtime, stdio:['ignore','pipe','pipe'] })
   processApi.stderr.on('data',data => {output += data})
@@ -88,7 +90,8 @@ try {
       headers, body: image || (values === undefined ? undefined : JSON.stringify(values)),
       signal: AbortSignal.timeout(15000),
     })
-    const data = response.status === 204 ? null : await response.json()
+    const data = response.status === 204 ? null : response.headers.get('content-type')?.startsWith('image/')
+      ? await response.arrayBuffer() : await response.json()
     assert.equal(response.status,status,`${path}: ${JSON.stringify(data)}`)
     return { data,cookie:response.headers.get('set-cookie')?.split(';')[0] }
   }
@@ -156,7 +159,16 @@ try {
     if (stage===2) assert.equal((await call(base+'/photos/2',200,{cookie:farmerCookie,image:png(41)})).data.passed,true)
   }
   assert.equal((await call('/crops',200,{cookie:buyerCookie})).data.length,0)
+  const { data: [farmerListing] } = await call('/crops',200,{cookie:farmerCookie})
+  assert.deepEqual(farmerListing.ai_inspection.map(photo=>photo.stage),[1,2,3])
+  assert.ok(farmerListing.ai_inspection.every(photo=>photo.observations==='Integration fixture'))
+  const checkedPhoto='/crops/photos/'+farmerListing.ai_inspection[0].photoId
+  assert.ok((await call(checkedPhoto,200,{cookie:farmerCookie})).data.byteLength>0)
+  await call(checkedPhoto,404,{cookie:buyerCookie})
   await publish()
+  const { data: [buyerListing] } = await call('/crops',200,{cookie:buyerCookie})
+  assert.deepEqual(buyerListing.ai_inspection,farmerListing.ai_inspection)
+  assert.ok((await call(checkedPhoto,200,{cookie:buyerCookie})).data.byteLength>0)
   assert.equal((await call('/dashboard',200,{cookie:farmerCookie})).data.metrics.listings,1)
   const buyerOverview=(await call('/dashboard',200,{cookie:buyerCookie})).data
   assert.equal(buyerOverview.metrics.listings,1)

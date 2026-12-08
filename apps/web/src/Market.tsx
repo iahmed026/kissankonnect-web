@@ -9,9 +9,11 @@ import { useQuery } from '@tanstack/react-query'
 import type { FormEvent } from 'react'
 import { cropDraft } from '../../../packages/shared/crops'
 
+type AiInspectionPhoto = { photoId: string; stage: number; observations: string | null }
+
 type Crop = {
   id: string; reference: string; crop: string; variety: string; district: string; description: string
-  photos: string[]; farmer_name: string; contact_phone: string | null; has_seller_photo: boolean; saved: boolean;
+  ai_inspection?: AiInspectionPhoto[]; farmer_name: string; contact_phone: string | null; has_seller_photo: boolean; saved: boolean;
   average_rating: string | null; rating_count: number; inspected: boolean;
   quantity: string; available: string; sold: string; reserved: string; unit: string; unit_price: string; passed: number; status: string; partial_allowed: boolean
 }
@@ -28,6 +30,28 @@ const stages = [
   ['Photograph the complete spread sample.', 'پھیلائے ہوئے پورے نمونے کی تصویر لیں۔'],
   ['Photograph the lot, open sack or container.', 'ذخیرے، کھلی بوری یا برتن کی تصویر لیں۔'],
 ]
+
+function AiInspection({ crop, t, open }: {
+  crop: Crop; t: (en: string, ur: string) => string; open?: boolean
+}) {
+  const photos = crop.ai_inspection
+  if (!photos?.length) return null
+  return <details className="crop-ai-inspection" open={open}>
+    <summary><span className="crop-ai-tag">{crop.passed === 3
+      ? t('AI inspection passed', 'اے آئی معائنہ کامیاب')
+      : t('AI inspection in progress', 'اے آئی معائنہ جاری ہے')}</span></summary>
+    <div className="crop-ai-photos evidence-grid">
+      {photos.map(photo => <figure key={photo.photoId}>
+        <img loading="lazy" src={'/api/crops/photos/' + photo.photoId}
+          alt={t('Crop inspection photo', 'فصل کے معائنے کی تصویر') + ' ' + photo.stage} />
+        <figcaption>
+          <strong>{t('AI observations', 'اے آئی کے مشاہدات')} · {photo.stage}/3</strong>
+          {photo.observations && <p dir="auto">{photo.observations}</p>}
+        </figcaption>
+      </figure>)}
+    </div>
+  </details>
+}
 
 export function Market({ farmer, admin = false, userId, t, prepared, view, onEdit, onDraft, openVoice }: {
   farmer:boolean; admin?:boolean; userId:string; t:(en:string,ur:string)=>string; prepared:ListingPatch|null;
@@ -265,6 +289,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
       <h2>{t('Crop photo check', 'فصل کی تصاویر کی جانچ')} · KK-{listing.reference}</h2>
       <p>{t('AI visual screening checks visible grain quality. An officer can measure grain quality in person.',
         'تصویری جانچ اناج کی ظاہری حالت دیکھتی ہے۔ افسر موقع پر اناج کے معیار کی پیمائش کر سکتا ہے۔')}</p>
+      <AiInspection crop={listing} t={t} open />
       {stage <= 3 ? <form key={listing.id + ':' + stage} onSubmit={async event => {
         event.preventDefault()
         const file = new FormData(event.currentTarget).get('image')
@@ -345,17 +370,15 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
               {farmer && <> · {t('Reserved', 'محفوظ')} {item.reserved} · {t('Sold', 'فروخت شدہ')} {item.sold}</>}</p>}
           </div>
           <details>
-            <summary>{t('Listing details and photos', 'فصل کی تفصیلات اور تصاویر')}</summary>
+            <summary>{t('Listing details', 'فصل کی تفصیلات')}</summary>
             {!farmer && <div>
               {item.has_seller_photo && <img className="profile-photo" src={'/api/crops/'+item.id+'/seller-photo'} loading="lazy" alt={t('Farmer photograph','کسان کی تصویر')}/>}
               <p>{item.farmer_name}{item.rating_count>0 && <> · {item.average_rating}/5 ({item.rating_count})</>}</p>
             </div>}
-            <p>{item.passed===3 ? t('AI visual screening passed','اے آئی تصویری جانچ مکمل') : t('Photo screening incomplete','تصویری جانچ نامکمل')}</p>
             <p>{item.inspected ? t('Officer inspection complete','افسر کا معائنہ مکمل') : t('No completed officer inspection','افسر کا مکمل معائنہ موجود نہیں')}</p>
             <p>{item.partial_allowed ? t('Partial purchase allowed','جزوی خریداری کی اجازت') : t('Full lot only','صرف پوری فصل')}</p>
-            <div className="grain-grid evidence-grid">{item.photos.map(photo=><img key={photo} loading="lazy" src={'/api/crops/photos/'+photo}
-              alt={t('Farmer crop photograph','کسان کی فصل کی تصویر')}/>)}</div>
           </details>
+          <AiInspection crop={item} t={t} />
           {!farmer && !admin && <div className="actions">
             <button className="secondary" disabled={busy} onClick={()=>void submit('/'+item.id+'/save',JSON.stringify({saved:!item.saved}),'application/json')}>
               {item.saved ? t('Unsave listing','محفوظ فہرست سے ہٹائیں') : t('Save listing','فہرست محفوظ کریں')}</button>

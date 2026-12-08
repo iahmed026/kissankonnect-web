@@ -62,7 +62,7 @@ export function market(account: (token: unknown) => Promise<Account>, cookieName
     const { rows } = await database().query(
       `select l.id,l.reference::text,l.crop,l.variety,l.quantity,l.unit,l.unit_price,l.district,
        l.partial_allowed,l.status,l.description,stock.reserved,stock.sold,l.quantity-stock.reserved-stock.sold as available,
-       cardinality(screen.photos) as passed,screen.photos,seller.name as farmer_name,
+       cardinality(screen.photos) as passed,screen.photos,screen.ai_inspection,seller.name as farmer_name,
        case when $1='buyer' and seller.share_whatsapp then seller.phone end as contact_phone,
        seller.share_marketplace_profile and seller.profile_photo_path is not null as has_seller_photo,
        rr.average_rating,rr.rating_count,official.inspected,sl.buyer_id is not null as saved
@@ -74,7 +74,10 @@ export function market(account: (token: unknown) => Promise<Account>, cookieName
          from kissan.stock_reservations s where s.listing_id=l.id
        ) stock
        cross join lateral (
-         select coalesce(array_agg(a.id order by a.stage),array[]::uuid[]) as photos
+         select coalesce(array_agg(a.id order by a.stage),array[]::uuid[]) as photos,
+           coalesce(jsonb_agg(jsonb_build_object(
+             'photoId',a.id,'stage',a.stage,'observations',a.findings->>'observations'
+           ) order by a.stage),'[]'::jsonb) as ai_inspection
          from kissan.ai_inspections a where a.listing_id=l.id and a.revision=l.inspection_revision and a.passed
        ) screen
        cross join lateral (
