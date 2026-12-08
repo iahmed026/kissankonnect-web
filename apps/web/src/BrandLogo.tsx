@@ -1,4 +1,6 @@
 export function BrandLogo({ decorative = false }: { decorative?: boolean }) {
-  return <img className="brand-logo" src="/art/kissankonnect-logo.webp"
-    width={810} height={156} alt={decorative ? '' : 'KissanKonnect'} />
+  return <span className="brand-logo">
+    <img src="/art/kissankonnect-original.png" width={3000} height={3000}
+      alt={decorative ? '' : 'KissanKonnect'} />
+  </span>
 }
