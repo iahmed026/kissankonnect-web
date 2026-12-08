@@ -3,7 +3,7 @@
   "outputDirectory": "dist/web",
   "rewrites": [
     {
-      "source": "/api/:path*",
+      "source": "/api/:path((?!crop-screening$).*)",
       "destination": "https://kissankonnect-api.onrender.com/api/:path*"
     },
     {

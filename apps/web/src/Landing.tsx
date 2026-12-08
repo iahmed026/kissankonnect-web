@@ -11,6 +11,7 @@ export function Landing({ t, toggleLanguage }: {
       <source media="(max-width: 1024px)" srcSet="/art/landing-tablet.webp" width={1254} height={1254} />
       <img src="/art/landing-desktop.webp" width={1600} height={900} fetchPriority="high" alt="KissanKonnect" />
     </picture>
+    <img className="landing-logo" src="/art/kissankonnect-mark.png" width={128} height={128} alt="" />
     <button type="button" className="landing-language" onClick={toggleLanguage}>{t('اردو', 'English')}</button>
     <section className="landing-intro" aria-labelledby="landing-title">
       <h1 id="landing-title">{t('Pakistan’s grain marketplace', 'پاکستان کی اناج منڈی')}</h1>

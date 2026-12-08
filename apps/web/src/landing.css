@@ -8,6 +8,14 @@
   color: #104426;
 }
 .landing-art, .landing-art img { display: block; width: 100%; height: auto; }
+.landing-logo {
+  position: absolute;
+  top: 3.2vw;
+  left: 4.25%;
+  width: min(4vw, 48px);
+  height: auto;
+  transform: translate(-100%, -50%);
+}
 .landing-intro {
   position: absolute;
   top: min(14vw, 290px);
@@ -37,10 +45,12 @@
 .landing[dir=rtl] .landing-intro, [dir=rtl] .landing-intro { text-align: right; }
 [dir=rtl] .landing-intro h1 { line-height: 1.65; }
 @media (max-width: 1024px) {
+  .landing-logo { top: 5.4vw; left: 4%; }
   .landing-intro { top: 19vw; width: 50%; }
   .landing-intro h1 { font-size: clamp(30px, 5.5vw, 56px); }
 }
 @media (max-width: 600px) {
+  .landing-logo { top: 7.6vw; left: 4.25%; }
   .landing-intro { top: 16vw; width: 90%; }
   .landing-intro h1 { font-size: clamp(28px, 7vw, 43px); text-wrap: initial; }
   .landing-intro p { font-size: clamp(14px, 3.5vw, 19px); }
