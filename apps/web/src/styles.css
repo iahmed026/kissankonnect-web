@@ -117,12 +117,10 @@ body { min-width: 0; font-size: 15px; }
   flex-direction: column;
   padding: 16px 9px;
 }
-.workspace-brand { display: flex; align-items: center; gap: 10px; color: var(--deep); font-size: 21px; letter-spacing: -1px; }
-.workspace-brand strong span { color: #568c3e; }
-.sidebar .workspace-brand { margin: 2px 4px 12px; font-size: 15px; letter-spacing: -.45px; }
-.sidebar .logo-icon { width: 35px; height: 35px; font-size: 20px; border-radius: 10px; }
-.brand-wordmark small { display: block; font-size: 8px; color: #647568; letter-spacing: .7px; font-weight: 800; }
-.logo-icon { display: grid; place-items: center; width: 45px; height: 45px; flex: none; border-radius: 13px; background: var(--deep); font-size: 26px; }
+.brand-logo { display: block; width: 100%; height: auto; border-radius: 6px; }
+.workspace-brand { display: block; width: clamp(128px, 32vw, 185px); min-width: 0; }
+.sidebar .workspace-brand { margin: 2px 4px 12px; }
+.workspace-mobile-brand { display: none; }
 .nav-heading { margin: 15px 9px 5px; font-size: 8px; color: var(--muted); font-weight: 850; text-transform: uppercase; letter-spacing: .85px; }
 .sidebar nav { display: grid; gap: 2px; margin-bottom: 12px; }
 .sidebar nav a, .sidebar-account { display: flex; align-items: center; gap: 8px; min-height: 39px; padding: 7px 10px; border-radius: 10px; font-size: 11px; font-weight: 700; overflow-wrap: anywhere; }
@@ -149,7 +147,9 @@ body { min-width: 0; font-size: 15px; }
 .banner h1 { max-width: 600px; font-size: clamp(25px, 3vw, 32px); line-height: 1.16; letter-spacing: -1px; }
 .banner-inspector { background: linear-gradient(90deg,#143b2a 0%,#17452ed9 42%,#143b2a22 100%), url('/art/inspectorbanner.webp') center / cover; }
 .banner-farmer { display: block; padding: 0; min-height: 0; background: #184c34; }
-.farmer-banner { display: block; width: 100%; height: auto; }
+.farmer-banner { position: relative; }
+.farmer-banner-art { display: block; width: 100%; height: auto; }
+.farmer-banner-brand { position: absolute; top: 3%; right: 1%; width: 19%; }
 .hero-eyebrow { color: #eaf4b8; font-weight: 800; font-size: 12px; text-transform: uppercase; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 9px; }
 .banner-farmer .hero-actions { position: absolute; inset-inline-start: 17px; bottom: 9px; }
@@ -168,7 +168,8 @@ body { min-width: 0; font-size: 15px; }
 .sidebar-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .sidebar-close, .sidebar-signout, .workspace-mobile-name, .mobile-notifications, .farmer-mobile-copy { display: none; }
 .workspace-strip { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 43px; padding: 6px clamp(14px, 2vw, 26px); background: #e3eedc; border-bottom: 1px solid #ccdcc4; font-size: 11px; }
-.workspace-strip span { margin-inline-end: auto; }
+.workspace-strip-brand { display: flex; align-items: center; gap: 7px; margin-inline-end: auto; }
+.workspace-strip-brand .brand-logo { width: 106px; }
 .workspace-strip a, .dashboard-row-link, .workspace-control { border: 1px solid #cfdfc9; background: white; border-radius: 8px; padding: 5px 8px; font-size: 10px; font-weight: 700; color: var(--deep); }
 .workspace-control { display: inline-flex; align-items: center; }
 .banner-buyer, .banner-inspector { min-height: 187px; }
@@ -184,7 +185,8 @@ body { min-width: 0; font-size: 15px; }
 .dashboard-row small { display: block; font-size: 10px; color: var(--muted); }
 .dashboard-row-icon { padding: 6px; border-radius: 8px; background: #edf4dc; font-size: 18px; }
 .dashboard-row-link { margin-inline-start: auto; flex: none; }
-.dashboard-footer { margin-top: 25px; padding-top: 11px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+.dashboard-footer { display: flex; align-items: center; gap: 10px; margin-top: 25px; padding-top: 11px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+.dashboard-footer .brand-logo { width: 115px; }
 .auth-root {
   --auth-cream: #f6f3eb;
   --auth-paper: #fffdf8;
@@ -221,7 +223,7 @@ body { min-width: 0; font-size: 15px; }
   background: linear-gradient(#123b2d 50%, #123b2dba), url('/art/auth-wheat.jpg') center / cover;
   font: 400 clamp(24px, 3vw, 36px)/1.12 "Instrument Serif", Georgia, serif;
 }
-.auth-market-rail svg { color: #edbc52; }
+.auth-market-rail .brand-logo { max-width: 245px; }
 .auth-market-form { min-width: 0; }
 .auth-page .auth-card h1 { font: 400 clamp(32px, 4vw, 53px)/1.08 "Instrument Serif", Georgia, serif; }
 :root[lang=ur] .auth-page .auth-card h1 { font: 600 clamp(23px, 3vw, 36px)/1.9 "Noto Nastaliq Urdu", system-ui, sans-serif; }
@@ -307,6 +309,7 @@ body { min-width: 0; font-size: 15px; }
   .workspace-shell .topbar h2 { font-size: 14px; line-height: 1.25; }
   .workspace-shell .topbar p { font-size: 11px; }
   .workspace-mobile-name { display: block; margin-top: 2px; }
+  .workspace-mobile-brand { display: block; width: 128px; max-width: 100%; margin-bottom: 4px; }
   .workspace-shell .topbar > .actions { flex-wrap: nowrap; gap: 5px; }
   .workspace-shell .topbar button,
   .workspace-shell .topbar select { min-height: 44px; font-size: 12px; }

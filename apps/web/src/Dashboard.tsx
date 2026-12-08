@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { BrandLogo } from './BrandLogo'
 import { ShieldCheck, ShoppingCart } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -128,8 +129,11 @@ export function Dashboard({ role, t, overview, failed, messages, voiceHelp }: {
           <h1>{t(...info.title)}</h1>
           <p className="hero-description">{t(...info.description)}</p>
         </div>
-        <img className="farmer-banner" src="/art/farmerbanner.webp" width={1200} height={461}
-          alt={t('KissanKonnect welcome banner for Pakistani farmers', 'پاکستانی کسانوں کے لیے خوش آمدید')} />
+        <div className="farmer-banner">
+          <img className="farmer-banner-art" src="/art/farmerbanner.webp" width={1200} height={461}
+            alt={t('Welcome banner for Pakistani farmers', 'پاکستانی کسانوں کے لیے خوش آمدید')} />
+          <div className="farmer-banner-brand"><BrandLogo decorative /></div>
+        </div>
       </> : <>
         <p className="hero-eyebrow">{t(...info.eyebrow)}</p>
         <h1>{t(...info.title)}</h1>
@@ -168,6 +172,6 @@ export function Dashboard({ role, t, overview, failed, messages, voiceHelp }: {
         {messages}
       </section>
     </div>
-    <footer className="dashboard-footer">KissanKonnect · {t('Connected workspace', 'مشترکہ ورک اسپیس')}</footer>
+    <footer className="dashboard-footer"><BrandLogo />{t('Connected workspace', 'مشترکہ ورک اسپیس')}</footer>
   </>
 }
