@@ -64,7 +64,7 @@ export function ProfilePanel({userId,t}:{userId:string;t:T}){
   return <section className="panel" id="profile"><h2>{t('Account and profile','اکاؤنٹ اور پروفائل')}</h2>
     {profile.isError&&<button onClick={()=>void profile.refetch()}>{t('Retry loading profile','پروفائل دوبارہ لوڈ کریں')}</button>}
     {profile.data?.has_photo && <img className="profile-photo" src="/api/profile/photo" alt={t('Profile photograph','پروفائل کی تصویر')} />}
-    {profile.data?.role==='farmer' && <form onSubmit={async event=>{
+    {(profile.data?.role==='farmer'||profile.data?.role==='buyer') && <form onSubmit={async event=>{
       event.preventDefault()
       const options=new FormData(event.currentTarget)
       try{
@@ -73,10 +73,12 @@ export function ProfilePanel({userId,t}:{userId:string;t:T}){
         await profile.refetch()
       }catch{setPrivacy(t('Could not save preferences.','ترجیحات محفوظ نہیں ہو سکیں۔'))}
     }}>
-      <label className="terms"><input type="checkbox" name="photo" defaultChecked={profile.data.share_marketplace_profile}/>
-        {t('Show my profile photograph on public listings','بازار کی فہرستوں پر میری پروفائل تصویر دکھائیں')}</label>
+      {profile.data.role==='farmer' && <label className="terms"><input type="checkbox" name="photo" defaultChecked={profile.data.share_marketplace_profile}/>
+        {t('Show my profile photograph on public listings','بازار کی فہرستوں پر میری پروفائل تصویر دکھائیں')}</label>}
       <label className="terms"><input type="checkbox" name="whatsapp" defaultChecked={profile.data.share_whatsapp}/>
-        {t('Share my mobile number with marketplace buyers on WhatsApp','خریداروں کے لیے میرا موبائل نمبر واٹس ایپ پر شیئر کریں')}</label>
+        {profile.data.role==='buyer'
+          ? t('Let farmers I make offers to contact my registered number on WhatsApp','جن کسانوں کو میں پیشکش بھیجوں وہ میرے رجسٹرڈ نمبر پر واٹس ایپ سے رابطہ کر سکیں')
+          : t('Share my mobile number with marketplace buyers on WhatsApp','خریداروں کے لیے میرا موبائل نمبر واٹس ایپ پر شیئر کریں')}</label>
       <button>{t('Save privacy preferences','رازداری کی ترجیحات محفوظ کریں')}</button>
       {privacy&&<p role="status">{privacy}</p>}
     </form>}

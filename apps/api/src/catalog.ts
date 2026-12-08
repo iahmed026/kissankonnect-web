@@ -70,10 +70,10 @@ export function catalog(account:(token:unknown)=>Promise<Actor>,cookie:string){
   })
   router.post('/profile/marketplace-privacy',async(req,res)=>{
     const user=await current(req)
-    if(user.role!=='farmer')throw new HttpError(403,'forbidden')
+    if(user.role!=='farmer'&&user.role!=='buyer')throw new HttpError(403,'forbidden')
     const input=z.object({photo:z.boolean(),whatsapp:z.boolean()}).parse(req.body)
     await database().query(
-      'update kissan.users set share_marketplace_profile=$2,share_whatsapp=$3 where id=$1',[user.id,input.photo,input.whatsapp])
+      "update kissan.users set share_marketplace_profile=case when role='farmer' then $2 else share_marketplace_profile end,share_whatsapp=$3 where id=$1",[user.id,input.photo,input.whatsapp])
     res.status(204).end()
   })
   return router

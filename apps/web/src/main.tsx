@@ -495,7 +495,7 @@ function App() {
       <div className="topbar-title">
         {user && <button type="button" id="menu-toggle" className="secondary menu-toggle" aria-label={t('Open menu', 'مینیو کھولیں')} aria-expanded={menuOpen} aria-controls="dashboard-menu" onClick={() => setMenuOpen(!menuOpen)}><Menu size={20} aria-hidden="true" /></button>}
         {user ? <div>
-          <Link className="workspace-mobile-brand" to={'/' + user.role}>{brand}</Link>
+          {user.role !== 'inspector' && <Link className="workspace-mobile-brand" to={'/' + user.role}>{brand}</Link>}
           <h2>{title}</h2><p className="workspace-subtitle">{t('Farmer · Buyer · Inspection Officer · Admin', 'کسان · خریدار · معائنہ افسر · منتظم')}</p><p className="workspace-mobile-name">{user.name}</p>
         </div> : <Link className="workspace-brand" to="/">{brand}</Link>}
       </div>
@@ -524,7 +524,7 @@ function App() {
       </div>
     </header>
     {user && <div className="workspace-strip">
-      <span className="workspace-strip-brand"><BrandLogo />{t('Marketplace', 'منڈی')}</span>
+      <span className="workspace-strip-brand">{user.role !== 'inspector' && <BrandLogo />}{t('Marketplace', 'منڈی')}</span>
       <Link to="#notifications">{t('Notifications', 'اطلاعات')}{unread > 0 ? ' (' + unread + ')' : ''}</Link>
       <Link to="#profile">{t('My account', 'میرا اکاؤنٹ')}</Link>
     </div>}

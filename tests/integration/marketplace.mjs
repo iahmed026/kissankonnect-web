@@ -90,7 +90,7 @@ try {
     })
     const data = response.status === 204 ? null : await response.json()
     assert.equal(response.status,status,`${path}: ${JSON.stringify(data)}`)
-    return { data,cookie:response.headers.get('set-cookie')?.split(';')[0] }
+    return { data,cookie:response.headers.get('set-cookie')?.split(';')[0],headers:response.headers }
   }
   for (let attempt=0; attempt<40; attempt++) {
     const ready=await fetch(origin+'/api/health').catch(()=>null)
@@ -347,7 +347,15 @@ try {
   assert.equal(cancelledVerification.status,'cancelled')
   await call('/messages/'+offer.id,404,{cookie:officerCookie})
   await call('/messages/'+offer.id,201,{cookie:buyerCookie,values:{body:'Where is the delivery pickup?'}})
-  assert.equal((await call('/messages/'+offer.id,200,{cookie:farmerCookie})).data.length,1)
+  const thread='/messages/'+offer.id
+  const privateMessages=await call(thread,200,{cookie:farmerCookie})
+  assert.equal(privateMessages.data.length,1)
+  assert.equal(privateMessages.headers.get('X-WhatsApp-Url'),null)
+  await call('/profile/marketplace-privacy',204,{cookie:buyerCookie,values:{photo:false,whatsapp:true}})
+  assert.equal((await call(thread,200,{cookie:farmerCookie})).headers.get('X-WhatsApp-Url'),'https://wa.me/923000000000')
+  assert.equal((await call(thread,200,{cookie:buyerCookie})).headers.get('X-WhatsApp-Url'),null)
+  await call('/profile/marketplace-privacy',204,{cookie:buyerCookie,values:{photo:false,whatsapp:false}})
+  assert.equal((await call(thread,200,{cookie:farmerCookie})).headers.get('X-WhatsApp-Url'),null)
   await call('/disputes',201,{cookie:farmerCookie,values:{
     kind:'inspection',referenceId:inspection.id,category:'other',description:'Fixture dispute for review.',
   }})

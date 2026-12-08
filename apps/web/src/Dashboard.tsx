@@ -172,6 +172,6 @@ export function Dashboard({ role, t, overview, failed, messages, voiceHelp }: {
         {messages}
       </section>
     </div>
-    <footer className="dashboard-footer"><BrandLogo />{t('Connected workspace', 'مشترکہ ورک اسپیس')}</footer>
+    {role !== 'inspector' && <footer className="dashboard-footer"><BrandLogo />{t('Connected workspace', 'مشترکہ ورک اسپیس')}</footer>}
   </>
 }
