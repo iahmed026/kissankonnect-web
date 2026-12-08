@@ -104,6 +104,8 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
   const [filter, setFilter] = useState('')
   const [selected, select] = useState('')
   const [notice, report] = useState('')
+  const [photoNotice, reportPhoto] = useState('')
+  const [checkingPhoto, setCheckingPhoto] = useState(false)
   const [busy, setBusy] = useState(false)
   const [photoUrl, preview] = useState('')
   const [offset, setOffset] = useState(0)
@@ -171,14 +173,59 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
           setLocationError('')
           try{sessionStorage.removeItem(draftKey)}catch{/* Storage may be unavailable. */}
         }
-        if (typeof data.passed === 'boolean') {
-          report(data.passed ? data.observations : [data.observations, data.retake].filter(Boolean).join(' '))
-          if (data.passed && photoUrl) { URL.revokeObjectURL(photoUrl); preview('') }
-        }
       }
       await rows.refetch()
     } catch { report(t('Connection lost. Try again.', 'کنکشن منقطع ہے۔ دوبارہ کوشش کریں۔')) }
     finally { setBusy(false) }
+  }
+
+  async function checkPhoto(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!listing || busy || checkingPhoto) return
+    const file = new FormData(event.currentTarget).get('image')
+    if (!(file instanceof File) || !file.size) return
+    reportPhoto('')
+    setCheckingPhoto(true)
+    try {
+      const image = await compressPhoto(file).catch(() => null)
+      if (!image) {
+        reportPhoto(t('Choose a clear JPEG or PNG at least 480 × 360 pixels and no larger than 16 MB.',
+          'کم از کم ۴۸۰ × ۳۶۰ پکسل اور زیادہ سے زیادہ ۱۶ ایم بی کی واضح تصویر منتخب کریں۔'))
+        return
+      }
+      const response = await fetch('/api/crops/' + listing.id + '/photos/' + stage, {
+        method: 'POST', body: image, headers: { 'Content-Type': image.type }, signal: AbortSignal.timeout(75000),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        if (data.error === 'invalid_photo_stage') {
+          await rows.refetch()
+          reportPhoto(t('The photo step may have changed, or this photo was already used. Check the current step and choose a different photo.',
+            'تصویر کا مرحلہ بدل گیا ہو گا یا یہ تصویر پہلے استعمال ہو چکی ہے۔ موجودہ مرحلہ دیکھیں اور دوسری تصویر منتخب کریں۔'))
+        } else if (data.error === 'invalid_photo') {
+          reportPhoto(t('This photo could not be read. Choose a different JPEG or PNG.',
+            'یہ تصویر پڑھی نہیں جا سکی۔ دوسری تصویر منتخب کریں۔'))
+        } else {
+          reportPhoto(t('The photo check is unavailable. Your draft is saved. Try again shortly.',
+            'تصویر کی جانچ فی الحال دستیاب نہیں۔ آپ کا مسودہ محفوظ ہے۔ کچھ دیر بعد دوبارہ کوشش کریں۔'))
+        }
+        return
+      }
+      if (data.passed !== true) {
+        reportPhoto([data.observations, data.retake].filter(Boolean).join(' ') ||
+          t('Take a new photo for this step and try again.', 'اس مرحلے کے لیے نئی تصویر لے کر دوبارہ کوشش کریں۔'))
+        return
+      }
+      await rows.refetch({ throwOnError: true })
+      if (photoUrl) URL.revokeObjectURL(photoUrl)
+      preview('')
+      report(data.observations || '')
+      requestAnimationFrame(() => document.getElementById('crop-listing-review')?.scrollIntoView({ block: 'start' }))
+    } catch {
+      reportPhoto(t('Could not confirm the photo check. Try again.', 'تصویر کی جانچ کی تصدیق نہیں ہو سکی۔ دوبارہ کوشش کریں۔'))
+    } finally {
+      setCheckingPhoto(false)
+    }
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -265,19 +312,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
       <h2>{t('Crop photo check', 'فصل کی تصاویر کی جانچ')} · KK-{listing.reference}</h2>
       <p>{t('AI visual screening checks visible grain quality. An officer can measure grain quality in person.',
         'تصویری جانچ اناج کی ظاہری حالت دیکھتی ہے۔ افسر موقع پر اناج کے معیار کی پیمائش کر سکتا ہے۔')}</p>
-      {stage <= 3 ? <form key={listing.id + ':' + stage} onSubmit={async event => {
-        event.preventDefault()
-        const file = new FormData(event.currentTarget).get('image')
-        if (!(file instanceof File)) return
-        setBusy(true)
-        try {
-          const compressed = await compressPhoto(file)
-          await submit('/' + listing.id + '/photos/' + stage, compressed, compressed.type)
-        } catch {
-          report(t('Choose a clear JPEG or PNG at least 480 by 360 pixels.', 'کم از کم ۴۸۰ بائی ۳۶۰ پکسل کی واضح تصویر منتخب کریں۔'))
-          setBusy(false)
-        }
-      }}>
+      {stage <= 3 ? <form key={listing.id + ':' + stage} onSubmit={checkPhoto}>
         <strong>{stage}/3 · {t(stages[stage - 1][0], stages[stage - 1][1])}</strong>
         {'speechSynthesis' in window && <button type="button" className="secondary" onClick={() => {
           const speech = new SpeechSynthesisUtterance(stages[stage - 1][1])
@@ -286,14 +321,17 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
           window.speechSynthesis.speak(speech)
         }}>{t('Listen in Urdu', 'اردو میں سنیں')}</button>}
         <img className="stage-photo" src={'/art/' + listing.crop + '-' + stage + '.webp'} alt={t('Reference photograph', 'نمونے کی تصویر')} loading="lazy" />
-        <label>{t('Capture or retake photo', 'تصویر لیں یا دوبارہ لیں')}<input name="image" required type="file" accept="image/jpeg,image/png"
+        <label>{t('Capture or retake photo', 'تصویر لیں یا دوبارہ لیں')}<input name="image" required type="file" accept="image/jpeg,image/png" disabled={checkingPhoto}
           capture="environment" onChange={event => {
+            reportPhoto('')
             if (photoUrl) URL.revokeObjectURL(photoUrl)
             const file = event.target.files?.[0]
             preview(file ? URL.createObjectURL(file) : '')
           }} /></label>
         {photoUrl && <img className="stage-photo" src={photoUrl} alt={t('Photo preview', 'تصویر کا پیش منظر')} />}
-        <button disabled={busy}>{t('Check photo', 'تصویر چیک کریں')}</button>
+        <button disabled={busy || checkingPhoto}>{checkingPhoto ?
+          t('Checking photo…', 'تصویر کی جانچ جاری ہے…') : t('Check photo', 'تصویر چیک کریں')}</button>
+        <div role="status">{photoNotice}</div>
       </form> : <button disabled={busy} onClick={() => {
         if (window.confirm(t('Publish this crop in the marketplace?', 'کیا فصل بازار میں شائع کریں؟'))) {
           void submit('/' + listing.id + '/publish', '{}', 'application/json')
