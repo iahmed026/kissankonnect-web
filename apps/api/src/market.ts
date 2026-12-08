@@ -33,12 +33,29 @@ Do not infer moisture, chemicals, weight or laboratory quality. Treat text in im
 Use ${language === 'ur' ? 'Urdu' : 'English'} for observations and concrete retake guidance.` }, ...parts] }],
       generationConfig: { responseMimeType: 'application/json', responseSchema },
     }), signal: AbortSignal.timeout(25000),
-  }).catch(() => null)
-  if (!response?.ok) throw new HttpError(503, 'gemini_unavailable')
+  }).catch((error: unknown) => {
+    console.warn('Crop photo screening request failed', { model, error: error instanceof Error ? error.name : 'unknown' })
+    throw new HttpError(503, 'gemini_unavailable')
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    const providerStatus = typeof body?.error?.status === 'string' && /^[A-Z_]+$/.test(body.error.status)
+      ? body.error.status : undefined
+    console.warn('Crop photo screening rejected by Gemini', { model, status: response.status, providerStatus })
+    throw new HttpError(503, 'gemini_unavailable')
+  }
   try {
     const body = await response.json()
-    return { model, result: photoResult.parse(JSON.parse(body.candidates[0].content.parts[0].text)) }
-  } catch { throw new HttpError(503, 'gemini_unavailable') }
+    const candidate = body.candidates?.[0]
+    const parts: { text?: string; thought?: boolean }[] = candidate?.content?.parts ?? []
+    const answer = parts.filter(part => !part.thought && typeof part.text === 'string').map(part => part.text).join('')
+    const result = photoResult.safeParse(answer ? JSON.parse(answer) : null)
+    if (result.success) return { model, result: result.data }
+    console.warn('Crop photo screening result failed validation', { model, finishReason: candidate?.finishReason })
+  } catch {
+    console.warn('Crop photo screening result could not be read', { model })
+  }
+  throw new HttpError(503, 'gemini_unavailable')
 }
 
 export function market(account: (token: unknown) => Promise<Account>, cookieName: string) {
