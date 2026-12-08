@@ -14,6 +14,7 @@ type AiInspectionPhoto = { photoId: string; stage: number; observations: string 
 type Crop = {
   id: string; reference: string; crop: string; variety: string; district: string; description: string
   ai_inspection?: AiInspectionPhoto[]; farmer_name: string; contact_phone: string | null; has_seller_photo: boolean; saved: boolean;
+  ai_visual_grade?: 'A' | 'B' | 'C' | null
   average_rating: string | null; rating_count: number; inspected: boolean;
   quantity: string; available: string; sold: string; reserved: string; unit: string; unit_price: string; passed: number; status: string; partial_allowed: boolean
 }
@@ -39,7 +40,10 @@ function AiInspection({ crop, t, open }: {
   return <details className="crop-ai-inspection" open={open}>
     <summary><span className="crop-ai-tag">{crop.passed === 3
       ? t('AI inspection passed', 'اے آئی معائنہ کامیاب')
-      : t('AI inspection in progress', 'اے آئی معائنہ جاری ہے')}</span></summary>
+      : t('AI inspection in progress', 'اے آئی معائنہ جاری ہے')}</span>
+      {crop.passed === 3 && crop.ai_visual_grade &&
+        <> · {t('AI visual grade', 'اے آئی تصویری گریڈ')} <bdi>{crop.ai_visual_grade}</bdi></>}
+    </summary>
     <div className="crop-ai-photos evidence-grid">
       {photos.map(photo => <figure key={photo.photoId}>
         <img loading="lazy" src={'/api/crops/photos/' + photo.photoId}

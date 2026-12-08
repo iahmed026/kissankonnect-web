@@ -162,12 +162,14 @@ try {
   const { data: [farmerListing] } = await call('/crops',200,{cookie:farmerCookie})
   assert.deepEqual(farmerListing.ai_inspection.map(photo=>photo.stage),[1,2,3])
   assert.ok(farmerListing.ai_inspection.every(photo=>photo.observations==='Integration fixture'))
+  assert.equal(farmerListing.ai_visual_grade,'B')
   const checkedPhoto='/crops/photos/'+farmerListing.ai_inspection[0].photoId
   assert.ok((await call(checkedPhoto,200,{cookie:farmerCookie})).data.byteLength>0)
   await call(checkedPhoto,404,{cookie:buyerCookie})
   await publish()
   const { data: [buyerListing] } = await call('/crops',200,{cookie:buyerCookie})
   assert.deepEqual(buyerListing.ai_inspection,farmerListing.ai_inspection)
+  assert.equal(buyerListing.ai_visual_grade,'B')
   assert.ok((await call(checkedPhoto,200,{cookie:buyerCookie})).data.byteLength>0)
   assert.equal((await call('/dashboard',200,{cookie:farmerCookie})).data.metrics.listings,1)
   const buyerOverview=(await call('/dashboard',200,{cookie:buyerCookie})).data

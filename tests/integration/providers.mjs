@@ -46,6 +46,7 @@ globalThis.fetch = async (url, options) => {
     const failed = parts.at(-1).inlineData?.data === process.env.KK_FAIL_PHOTO
     return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({
       passed: !failed, confidence: 0.95, observations: 'Integration fixture', retake: failed ? 'Retake fixture' : '',
+      grade: failed ? 'ungraded' : 'B',
     }) }] } }] })
   }
   return fetchRemote(url, options)
