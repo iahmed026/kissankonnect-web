@@ -44,6 +44,7 @@ app.use('/api', (req, res, next) => {
 
 app.use('/api/auth/register', express.json({ limit: '9mb' }))
 app.use('/api/assistant', express.json({ limit: '5mb' }))
+app.post('/api/inspections', express.json({ limit: '5mb' }))
 app.use(express.json({ limit: '96kb' }))
 
 app.get('/api/health', async (_req, res) => {

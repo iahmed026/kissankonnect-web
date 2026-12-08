@@ -2,6 +2,7 @@ import express from 'express'
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { database, HttpError, transaction } from './database.js'
+import { decodeImage } from './photos.js'
 
 type Actor = { id: string; role: string }
 const point = z.object({
@@ -51,14 +52,43 @@ export function inspections(account: (token: unknown) => Promise<Actor>, cookie:
       `select i.id,i.reference::text,i.status,i.visit_at,l.crop,l.variety,l.reference::text as listing_reference,
        case when $2='admin' or i.farmer_id=$1 or a.status='accepted' then i.latitude end as latitude,
        case when $2='admin' or i.farmer_id=$1 or a.status='accepted' then i.longitude end as longitude,
+       case when $2='admin' or i.farmer_id=$1 or a.status in ('accepted','completed') then i.visit_address end as visit_address,
+       case when $2='admin' or i.farmer_id=$1 or a.status in ('accepted','completed') then i.visit_notes end as visit_notes,
+       i.inspection_quantity::text,i.inspection_unit,
+       f.payment_receipt is not null as has_payment_receipt,f.review_status as payment_review_status,
        a.status as assignment_status,f.quoted_amount_pkr,r.details as report
        from kissan.inspection_requests i join kissan.crop_listings l on i.listing_id=l.id
        join kissan.inspection_fee_records f on f.request_id=i.id
        left join kissan.inspection_assignments a on a.request_id=i.id and a.inspector_id=$1
        left join kissan.inspection_reports r on r.request_id=i.id
        where i.farmer_id=$1 or $2='admin' or (a.status in ('offered','accepted','completed') and $2='inspector')
-       order by i.reference desc limit 40`, [user.id, user.role])
+       order by ($2='admin' and f.review_status='pending') desc,i.reference desc limit 40`, [user.id, user.role])
     res.json(rows)
+  })
+  router.get('/inspections/quote/:listingId', async (req, res) => {
+    const user = await account(req.cookies[cookie])
+    if (user.role !== 'farmer') throw new HttpError(403, 'forbidden')
+    const listingId = z.uuid().parse(req.params.listingId)
+    const { rows: [quote] } = await database().query(
+      `select s.first_inspection_fee_pkr from kissan.marketplace_settings s
+       where exists (select 1 from kissan.crop_listings l where l.id=$1 and l.farmer_id=$2 and l.status='published')
+       and not exists (select 1 from kissan.inspection_requests i where i.listing_id=$1 and i.status <> 'cancelled')`,
+      [listingId, user.id])
+    if (!quote) throw new HttpError(409, 'inspection_unavailable')
+    res.set('Cache-Control', 'no-store').json(quote)
+  })
+  router.get('/inspections/:id/payment-receipt', async (req, res) => {
+    const user = await account(req.cookies[cookie])
+    const id = z.uuid().parse(req.params.id)
+    const { rows: [fee] } = await database().query(
+      `select f.payment_receipt from kissan.inspection_fee_records f
+       join kissan.inspection_requests i on i.id=f.request_id
+       where i.id=$1 and f.payment_receipt is not null and (i.farmer_id=$2 or $3='admin' or
+         ($3='inspector' and exists (select 1 from kissan.inspection_assignments a
+           where a.request_id=i.id and a.inspector_id=$2 and a.status in ('offered','accepted','completed'))))`,
+      [id, user.id, user.role])
+    if (!fee) throw new HttpError(404, 'not_found')
+    res.set('Cache-Control', 'private, no-store').type('jpeg').send(fee.payment_receipt)
   })
   router.get('/crops/:id/report', async (req, res) => {
     const user = await account(req.cookies[cookie])
@@ -84,22 +114,56 @@ export function inspections(account: (token: unknown) => Promise<Actor>, cookie:
   router.post('/inspections', async (req, res) => {
     const user = await account(req.cookies[cookie])
     if (user.role !== 'farmer') throw new HttpError(403, 'forbidden')
-    const input = point.extend({ listingId: z.uuid(), feeAccepted: z.number().int().min(0).max(100000) }).parse(req.body)
+    const input = point.extend({
+      listingId: z.uuid(), feeAccepted: z.number().int().min(0).max(100000),
+      address: z.string().trim().min(2).max(300), notes: z.string().trim().max(700),
+      quantity: z.string().regex(/^\d{1,9}(?:\.\d{1,3})?$/).refine(value => Number(value) > 0),
+      unit: z.enum(['kg','maund']),
+      receipt: z.string().min(4).max(4 * 1024 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+      receiptType: z.enum(['image/jpeg','image/png']),
+    }).parse(req.body)
+    const receipt = await decodeImage(Buffer.from(input.receipt, 'base64'), input.receiptType, { width: 240, height: 240 })
+    if (receipt.length > 3 * 1024 * 1024) throw new HttpError(400, 'invalid_photo')
     const id = await transaction(async client => {
       const {rows:[quote]} = await client.query('select first_inspection_fee_pkr from kissan.marketplace_settings for share')
       if (input.feeAccepted!==quote.first_inspection_fee_pkr) throw new HttpError(409,'fee_changed')
       const { rows: [inspection] } = await client.query(
-        `insert into kissan.inspection_requests(listing_id,farmer_id,latitude,longitude)
-         select id,farmer_id,$3,$4 from kissan.crop_listings where id=$1 and farmer_id=$2 and status='published'
+        `insert into kissan.inspection_requests(listing_id,farmer_id,latitude,longitude,visit_address,visit_notes,inspection_quantity,inspection_unit)
+         select id,farmer_id,$3,$4,$5,$6,$7,$8 from kissan.crop_listings where id=$1 and farmer_id=$2 and status='published'
          on conflict (listing_id) where status <> 'cancelled' do nothing returning id`,
-        [input.listingId, user.id, input.latitude, input.longitude])
+        [input.listingId, user.id, input.latitude, input.longitude, input.address, input.notes, input.quantity, input.unit])
       if (!inspection) throw new HttpError(409, 'inspection_unavailable')
-      await client.query('insert into kissan.inspection_fee_records(request_id,quoted_amount_pkr) values($1,$2)', [inspection.id,quote.first_inspection_fee_pkr])
+      await client.query("insert into kissan.inspection_fee_records(request_id,quoted_amount_pkr,payment_receipt,review_status) values($1,$2,$3,'pending')",
+        [inspection.id,quote.first_inspection_fee_pkr,receipt])
       await client.query("insert into kissan.audit_logs(actor_id,action) values($1,'inspection_requested')", [user.id])
-      await assign(client, inspection.id, user.id, input.latitude, input.longitude)
       return inspection.id
     })
     res.status(201).json({ id })
+  })
+  router.post('/inspections/:id/payment-review', async (req, res) => {
+    const user = await account(req.cookies[cookie])
+    if (user.role !== 'admin') throw new HttpError(403, 'forbidden')
+    const id = z.uuid().parse(req.params.id)
+    const { decision } = z.object({ decision: z.enum(['approved','rejected']) }).parse(req.body)
+    await transaction(async client => {
+      const { rows: [job] } = await client.query(
+        `select i.farmer_id,i.latitude,i.longitude from kissan.inspection_requests i
+         join kissan.inspection_fee_records f on f.request_id=i.id
+         where i.id=$1 and i.status='requested' and f.review_status='pending' and f.payment_receipt is not null
+         for update of i`, [id])
+      if (!job) throw new HttpError(409, 'inspection_changed')
+      const review = await client.query(
+        "update kissan.inspection_fee_records set review_status=$2,reviewed_by=$3,reviewed_at=now() where request_id=$1 and review_status='pending'",
+        [id, decision, user.id])
+      if (!review.rowCount) throw new HttpError(409, 'inspection_changed')
+      await client.query('insert into kissan.audit_logs(actor_id,subject_id,action) values($1,$2,$3)',
+        [user.id, job.farmer_id, 'inspection_payment_' + decision])
+      await client.query('insert into kissan.notifications(user_id,category) values($1,$2)',
+        [job.farmer_id, 'inspection_payment_' + decision])
+      if (decision === 'approved') await assign(client, id, job.farmer_id, job.latitude, job.longitude)
+      else await client.query("update kissan.inspection_requests set status='cancelled' where id=$1", [id])
+    })
+    res.status(204).end()
   })
   router.post('/inspections/:id/action', async (req, res) => {
     const user = await account(req.cookies[cookie])
@@ -156,8 +220,10 @@ export function dispatchInspections() {
   return transaction(async client => {
     const { rows: jobs } = await client.query(
       `select i.id,i.farmer_id,i.latitude,i.longitude from kissan.inspection_requests i
-       where i.status='requested' or (i.status='offered' and exists(select 1 from kissan.inspection_assignments a
-       where a.request_id=i.id and a.status='offered' and a.expires_at<=now()))
+       join kissan.inspection_fee_records f on f.request_id=i.id
+       where f.review_status in ('legacy','approved') and
+       (i.status='requested' or (i.status='offered' and exists(select 1 from kissan.inspection_assignments a
+       where a.request_id=i.id and a.status='offered' and a.expires_at<=now())))
        order by i.created_at limit 25 for update of i skip locked`)
     for (const job of jobs) {
       await client.query("update kissan.inspection_assignments set status='expired' where request_id=$1 and status='offered' and expires_at<=now()", [job.id])

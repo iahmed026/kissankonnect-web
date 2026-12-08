@@ -1,7 +1,7 @@
 import sharp from 'sharp'
 import { HttpError } from './database.js'
 
-export async function decodeImage(raw:unknown,submittedType:string|undefined) {
+export async function decodeImage(raw:unknown,submittedType:string|undefined,minimum={width:480,height:360}) {
   if(!Buffer.isBuffer(raw)||!(submittedType==='image/jpeg'||submittedType==='image/png')) {
     throw new HttpError(400,'invalid_photo')
   }
@@ -9,7 +9,7 @@ export async function decodeImage(raw:unknown,submittedType:string|undefined) {
     const decoded=sharp(raw,{limitInputPixels:24000000,failOn:'error'})
     const metadata=await decoded.metadata()
     const expected=submittedType==='image/jpeg'?'jpeg':'png'
-    if(metadata.format!==expected||(metadata.width??0)<480||(metadata.height??0)<360)throw new Error('Invalid image')
+    if(metadata.format!==expected||(metadata.width??0)<minimum.width||(metadata.height??0)<minimum.height)throw new Error('Invalid image')
     return await decoded.rotate().flatten({background:'#ffffff'})
       .resize({width:1440,height:1440,fit:'inside',withoutEnlargement:true}).jpeg({quality:82}).toBuffer()
   }catch{throw new HttpError(400,'invalid_photo')}

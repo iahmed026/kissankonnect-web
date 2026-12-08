@@ -1,10 +1,10 @@
-export async function compressPhoto(file: File) {
+export async function compressPhoto(file: File, minimum = { width: 480, height: 360 }) {
   if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 16 * 1024 * 1024) {
     throw new Error('invalid_photo')
   }
   const image = await createImageBitmap(file)
   try {
-    if (image.width < 480 || image.height < 360) throw new Error('invalid_photo')
+    if (image.width < minimum.width || image.height < minimum.height) throw new Error('invalid_photo')
     const ratio = Math.min(1, 1440 / Math.max(image.width, image.height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(image.width * ratio)

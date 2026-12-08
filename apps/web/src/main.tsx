@@ -44,6 +44,8 @@ const messages: Record<string, [string, string]> = {
   reservation_expired: ['Reservation expired', 'محفوظ مقدار کی مدت ختم ہوئی'],
   inspection_offered: ['New inspection assignment', 'معائنے کی نئی ذمہ داری'],
   inspection_assigned: ['Inspection offered to an officer', 'افسر کو معائنے کی پیشکش بھیجی گئی'],
+  inspection_payment_approved: ['Inspection payment approved', 'معائنے کی ادائیگی منظور ہو گئی'],
+  inspection_payment_rejected: ['Inspection payment proof rejected', 'معائنے کی ادائیگی کا ثبوت مسترد ہو گیا'],
   inspection_requested: ['Inspection awaiting an officer', 'معائنہ افسر کا منتظر ہے'],
   inspection_accepted: ['Officer accepted the inspection', 'افسر نے معائنہ قبول کیا'],
   inspection_scheduled: ['Inspection visit scheduled', 'معائنے کا وقت طے ہوا'],
