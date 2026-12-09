@@ -334,11 +334,15 @@ export function Assistant({farmer,userId,page,previousAction,prepare,navigateVoi
   const missing=listingRequired.filter(field=>!review[field])
   return <>
     <button ref={opener} className="workspace-assistant" type="button" aria-expanded={visible}
-      onClick={()=>visible?close():setVisible(true)}>{farmer?'زرعی معاون':'اے آئی معاون'}</button>
+      onClick={()=>visible?close():setVisible(true)}>
+      <img className="assistant-avatar" src="/art/assistant-robot.webp" alt="" width={32} height={32} />
+      {farmer?'زرعی معاون':'اے آئی معاون'}
+    </button>
     {visible&&<section className={'assistant panel'+(compact?' assistant-compact':expanded?' assistant-expanded':'')} role="region" aria-label={farmer?tr('AI Farmer Assistant','زرعی معاون'):tr('AI assistant','اے آئی معاون')}
       dir={chatLanguage==='ur'?'rtl':'ltr'} lang={chatLanguage} onKeyDown={e=>{if(e.key==='Escape')close()}}>
       <div className="assistant-header">
-        <h2>{farmer?tr('AI Farmer Assistant','زرعی معاون'):tr('AI assistant','اے آئی معاون')}</h2>
+        <h2><img className="assistant-avatar" src="/art/assistant-robot.webp" alt="" width={48} height={48} />
+          {farmer?tr('AI Farmer Assistant','زرعی معاون'):tr('AI assistant','اے آئی معاون')}</h2>
         <div className="actions">
           {!compact&&<button type="button" className="secondary" onClick={()=>setExpanded(value=>!value)}>
             {expanded?'چھوٹی ونڈو':'پوری اسکرین'}</button>}
