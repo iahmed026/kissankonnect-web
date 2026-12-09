@@ -27,6 +27,30 @@ async function mockAssistant(page:Page) {
   })
 }
 
+test('browser Urdu dictation works without opening realtime voice',async({page})=>{
+  await page.addInitScript(value=>{
+    Object.defineProperty(window,'SpeechRecognition',{configurable:true,value:class {
+      onresult?: (event:{results:{transcript:string}[][]})=>void
+      onend?: ()=>void
+      start() {
+        this.onresult?.({results:[[{transcript:value}]]})
+        this.onend?.()
+      }
+    }})
+  },transcript)
+  await mockAssistant(page)
+  let openedRealtime=false
+  page.on('request',request=>{if(request.url().endsWith('/api/assistant/voice')) openedRealtime=true})
+  await page.goto('/farmer#crops')
+  await page.getByRole('button',{name:'زرعی معاون',exact:true}).click()
+  const assistant=page.getByRole('region',{name:'زرعی معاون'})
+  await assistant.getByRole('button',{name:'آواز سے لکھیں',exact:true}).click()
+  await expect(assistant.getByLabel('اپنا سوال لکھیں')).toHaveValue(transcript)
+  await assistant.getByRole('button',{name:'بھیجیں',exact:true}).click()
+  await expect(assistant.getByText('کٹائی کی تاریخ کیا ہے؟').first()).toBeVisible()
+  expect(openedRealtime).toBe(false)
+})
+
 test('typed listing review applies fields, keeps missing values blank and recovers after reload',async({page})=>{
   await mockAssistant(page)
   await page.goto('/farmer#crops')

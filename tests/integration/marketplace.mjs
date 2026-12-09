@@ -326,6 +326,9 @@ try {
     await database.query("delete from kissan.login_limits where scope=$1",['assistant:'+farmerAccount.id])
     return (await call('/assistant',200,{cookie:farmerCookie,values})).data
   }
+  const notices=await ask({message:'میری اطلاعات کھولیں'})
+  assert.deepEqual(notices.navigation,{screen:'notifications'})
+  assert.match(notices.text,/متعلقہ صفحہ کھول دیا/)
   const listingDraft=await ask({message:'I want to list 50 maunds of Basmati rice in Faisalabad at PKR 4500 a maund',language:'en'})
   assert.deepEqual(listingDraft.patch,{crop:'rice',variety:'Basmati 1121',quantity:'50',unit:'maund',unitPrice:'4500',locationLabel:'Faisalabad'})
   assert.ok(listingDraft.missing.includes('harvestDate'))

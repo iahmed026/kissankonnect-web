@@ -33,9 +33,6 @@ globalThis.fetch = async (url, options) => {
       const last=request.input.at(-1)
       if(last.type==='function_call_output') {
         const result=JSON.parse(last.output)
-        if(last.call_id==='publication-fixture') return Response.json({status:'completed',output:[{type:'message',content:[{
-          type:'output_text',text:JSON.stringify({text:result.ready?'اشاعت کی تصدیق کریں۔':'فصل ابھی اشاعت کے لیے تیار نہیں۔'}),
-        }]}]})
         if(!result.ready||!result.records?.some(row=>row.crop==='wheat')||
           result.records.some(row=>'contact_phone' in row)) return new Response(null,{status:400})
         return Response.json({status:'completed',output:[{type:'message',content:[{
@@ -43,12 +40,7 @@ globalThis.fetch = async (url, options) => {
         }]}]})
       }
       const message=last.content[0].text
-      const publication=message.match(/فصل KK-(\d+) شائع کریں/)
-      if(publication&&request.tools?.some(tool=>tool.name==='prepare_crop_publication')) {
-        return Response.json({status:'completed',output:[{type:'function_call',call_id:'publication-fixture',
-          name:'prepare_crop_publication',arguments:JSON.stringify({reference:publication[1],
-            inspectAfterPublication:message.includes('معائنہ')})}]})
-      }
+      if(/فصل KK-\d+ شائع کریں/.test(message)) return new Response(null,{status:503})
       if(message==='دستیاب گندم تلاش کریں') {
         if(!request.tools?.some(tool=>tool.name==='apply_marketplace_filters')) return new Response(null,{status:400})
         return Response.json({status:'completed',output:[{type:'function_call',call_id:'search-fixture',name:'apply_marketplace_filters',
@@ -70,6 +62,9 @@ globalThis.fetch = async (url, options) => {
     if(request.systemInstruction?.parts[0]?.text.includes('natural Urdu')) {
       const last=request.contents.at(-1).parts[0]
       const send=part=>Response.json({candidates:[{content:{parts:[part]}}]})
+      if(last.text==='میری اطلاعات کھولیں') {
+        return send({functionCall:{id:'gemini-notices',name:'get_notifications',args:{}}})
+      }
       if(last.text==='دستیاب گندم تلاش کریں') {
         if(!request.tools?.[0]?.functionDeclarations.some(tool=>tool.name==='apply_marketplace_filters')) {
           return new Response(null,{status:400})
