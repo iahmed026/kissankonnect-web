@@ -6,6 +6,7 @@ import { Rate, ReportIssue } from './Feedback'
 import { ManagedAgreement } from './AgreementFulfillment'
 import type { ManagedItem } from './AgreementFulfillment'
 import { managedAgreementTemplate } from '../../../packages/shared/agreement-fulfillment.js'
+import type { VoiceNavigation } from '../../../packages/shared/farmer-assistant.js'
 import type { FormEvent } from 'react'
 
 type Translate = (english: string, urdu: string) => string
@@ -64,12 +65,12 @@ function Sign({ item, t, pending, post }: {
   </form>
 }
 
-export function Agreements({ t, userId, role }: { t: Translate; userId: string; role: string }) {
+export function Agreements({ t, userId, role, voiceTarget }: { t: Translate; userId: string; role: string;voiceTarget?:VoiceNavigation }) {
   const [feedback,setFeedback] = useState('')
   const [pending,setPending] = useState(false)
-  const query = useQuery({ queryKey: ['agreements',userId], refetchInterval: 8000,
+  const query = useQuery({ queryKey: ['agreements',userId,voiceTarget?.reference], refetchInterval: 8000,
     queryFn: async () => {
-      const response = await fetch('/api/agreements')
+      const response = await fetch('/api/agreements'+(voiceTarget?.reference?'?reference='+encodeURIComponent(voiceTarget.reference):''))
       if (!response.ok) throw new Error()
       return await response.json() as (Agreement & ManagedItem)[]
     },
@@ -106,7 +107,8 @@ export function Agreements({ t, userId, role }: { t: Translate; userId: string; 
     {feedback && <p role="status">{feedback}</p>}
     {query.data?.map(item => {
       const doc = item.document
-      if (doc.templateVersion === managedAgreementTemplate) return <ManagedAgreement key={item.id} item={item} t={t} post={post} pending={pending}/>
+      if (doc.templateVersion === managedAgreementTemplate) return <ManagedAgreement key={item.id} item={item} t={t} post={post} pending={pending}
+        voiceTarget={voiceTarget?.reference===item.reference?voiceTarget:undefined}/>
       const canDeliver = item.is_buyer || item.is_farmer
       return <article key={item.id}>
         <details>

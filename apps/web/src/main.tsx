@@ -17,6 +17,7 @@ import { Settings } from './Settings'
 import { compressPhoto } from './photo'
 import { Administration, PasswordHelp, ProfilePanel } from './Accounts'
 import { Assistant } from './Assistant'
+import type { VoiceNavigation } from '../../../packages/shared/farmer-assistant'
 import type { Prepared } from './Assistant'
 import { Agreements } from './Agreements'
 import { Feedback } from './Feedback'
@@ -140,6 +141,8 @@ function App() {
   const [prepared, setPrepared] = useState<Prepared | null>(null)
   const [listingDraft,setListingDraft]=useState<Prepared>({})
   const [voiceListingRequest,setVoiceListingRequest]=useState(0)
+  const [voiceListing,setVoiceListing]=useState(false)
+  const [voiceTarget,setVoiceTarget]=useState<VoiceNavigation|null>(null)
   const [feedback, setFeedback] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [qualificationPhoto, setQualificationPhoto] = useState<File | null>(null)
@@ -426,14 +429,16 @@ function App() {
       setPrepared(null)
       setListingDraft({})
       setVoiceListingRequest(0)
+      setVoiceTarget(null)
     } catch (error) { setFeedback((error as Error).message) }
     finally { setSigningOut(false) }
     setMenuOpen(false)
   }
   const brand = <BrandLogo />
-  function openVoiceListing() {
+  function openVoice(listing=false) {
     setAssistantOpen(true)
     setMenuOpen(false)
+    setVoiceListing(listing)
     setVoiceListingRequest(request=>request+1)
   }
   const voiceButton = 'speechSynthesis' in window && <button type="button" className="hero-action" onClick={() => {
@@ -467,7 +472,7 @@ function App() {
         <p className="nav-heading">{t('Connected workspace', 'مشترکہ ورک اسپیس')}</p>
         <nav aria-label={t('Dashboard menu', 'ڈیش بورڈ مینیو')}>
           {([['home', '▦', 'Dashboard', 'ڈیش بورڈ'], ...menu]).map(([id, icon, label, urdu]) =>
-            <Link key={id} to={'#' + id} aria-current={activePage === id ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
+            <Link key={id} to={'#' + id} aria-current={activePage === id ? 'page' : undefined} onClick={() => {setMenuOpen(false);setVoiceTarget(null)}}>
               <span className="nav-icon" aria-hidden="true">{icon}</span>
               <span>{t(label, urdu)}</span>
               {id === 'notifications' && unread > 0 && <span className="nav-count">{unread}</span>}
@@ -496,7 +501,8 @@ function App() {
       </div>
       <div className="actions">
         {user && (user.role === 'farmer' || user.role === 'buyer') && <Assistant key={user.id} userId={user.id} farmer={user.role === 'farmer'}
-          language={language} t={t} visible={assistantOpen} setVisible={setAssistantOpen} draft={listingDraft} voiceRequest={voiceListingRequest}
+          page={activePage} previousAction={voiceTarget} visible={assistantOpen} setVisible={setAssistantOpen} draft={listingDraft} voiceRequest={voiceListingRequest} voiceListing={voiceListing}
+          navigateVoice={target=>{setVoiceTarget(target);navigate('#'+target.screen)}}
           prepare={draft => { setPrepared(draft); navigate('#crops') }} />}
         {user && <>
           <Link to="#profile" className="workspace-control">{user.name}</Link>
@@ -528,8 +534,8 @@ function App() {
       {session.isPending ? <p role="status">{t('Loading…', 'لوڈ ہو رہا ہے…')}</p> : user ?
         <Routes><Route path="/:role" element={location.pathname !== '/' + user.role ? <Navigate to={'/' + user.role} replace /> : <>
           {page === 'home' && <Dashboard role={user.role} t={t} overview={overview.data} failed={overview.isError}
-            voiceHelp={user.role==='farmer'?<button type="button" className="hero-action" onClick={openVoiceListing}>
-              {t('List Crop by Voice','بول کر فصل درج کریں')}</button>:voiceButton} messages={recentMessages} />}
+            voiceHelp={user.role==='farmer'?<button type="button" className="hero-action" lang="ur" onClick={()=>openVoice()}>
+              بول کر بات کریں</button>:voiceButton} messages={recentMessages} />}
           {feedback && <p role="status">{translate(feedback)}</p>}
 
           <section className="panel" id="notifications" hidden={page !== 'notifications'}>
@@ -549,9 +555,17 @@ function App() {
             }}>{t('Mark all as read', 'سب کو پڑھا ہوا نشان لگائیں')}</button>}
           </section>
           {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'crops'}><Market key={user.id} farmer={user.role === 'farmer'} admin={user.role === 'admin'} userId={user.id} t={t} prepared={prepared} view={activePage}
-            onEdit={() => navigate('#crops')} onDraft={setListingDraft} openVoice={openVoiceListing}/></div>}
-          {(user.role === 'farmer' || user.role === 'buyer') && <div className="dashboard-view" hidden={page !== 'offers'}><Offers key={user.id} userId={user.id} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
-          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'agreements'}><Agreements key={user.id} userId={user.id} role={user.role} t={t} /></div>}
+            onEdit={() => navigate('#crops')} onDraft={setListingDraft} openVoice={()=>openVoice(true)}
+            assistantFilters={voiceTarget?.screen==='crops'?voiceTarget.filters:undefined}
+            assistantOffer={voiceTarget?.screen==='crops'?voiceTarget.offer:undefined}
+            inspectionReference={voiceTarget?.screen==='my-crops'&&voiceTarget.inspectListing?voiceTarget.reference:undefined}
+            reportReference={voiceTarget?.screen==='reports'?voiceTarget.reference:undefined}
+            reviewListing={voiceTarget?.screen==='crops'&&voiceTarget.reviewListing?voiceTarget:undefined}/></div>}
+          {(user.role === 'farmer' || user.role === 'buyer') && <div className="dashboard-view" hidden={page !== 'offers'}><Offers key={user.id} userId={user.id} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'}
+            listingReference={voiceTarget?.screen==='offers'?voiceTarget.reference:undefined}
+            offerReference={voiceTarget?.screen==='offers'?voiceTarget.offerReference:undefined} /></div>}
+          {user.role !== 'inspector' && <div className="dashboard-view" hidden={page !== 'agreements'}><Agreements key={user.id} userId={user.id} role={user.role} t={t}
+            voiceTarget={voiceTarget&&['agreements','orders','payments'].includes(voiceTarget.screen)?voiceTarget:undefined} /></div>}
           <div className="dashboard-view" hidden={page !== 'feedback'}><Feedback key={user.id} userId={user.id} t={t} admin={user.role === 'admin'} /></div>
           {user.role !== 'buyer' && <div className="dashboard-view" hidden={page !== 'inspections'}><Inspections key={user.id} userId={user.id} role={user.role} view={activePage} t={t} locale={language === 'ur' ? 'ur-PK' : 'en-PK'} /></div>}
           {user.role === 'admin' && <section className="panel" id="approvals" hidden={page !== 'approvals'}>

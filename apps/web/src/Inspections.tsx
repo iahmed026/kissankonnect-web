@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Evidence } from './Evidence'
 import { useMarketplaceSettings } from './Settings'
 import { Rate, ReportIssue } from './Feedback'
@@ -83,13 +83,13 @@ function position(form: HTMLFormElement) {
   return { latitude: Number(data.get('latitude')), longitude: Number(data.get('longitude')) }
 }
 
-export function RequestInspection({ listingId, t }: { listingId: string; t: T }) {
+export function RequestInspection({ listingId, t, openForAssistant }: { listingId: string; t: T; openForAssistant?:boolean }) {
   const [message, feedback] = useState('')
   const [busy, setBusy] = useState(false)
   const cache = useQueryClient()
   const quote = useMarketplaceSettings()
   const fee = quote.data?.first_inspection_fee_pkr
-  return <details><summary>{t('Request officer inspection', 'افسر سے معائنہ کروائیں')}</summary>
+  return <details open={openForAssistant||undefined}><summary>{t('Request officer inspection', 'افسر سے معائنہ کروائیں')}</summary>
     <form onSubmit={async event => {
       event.preventDefault()
       const coordinates = position(event.currentTarget)
@@ -118,8 +118,12 @@ function Report({ data, t }: { data: Record<string, string | null>; t: T }) {
   </div>)}</dl>
 }
 
-export function BuyerReport({ listingId, t }: { listingId: string; t: T }) {
+export function BuyerReport({ listingId, t, openForAssistant }: { listingId: string; t: T; openForAssistant?:boolean }) {
   const [open, toggle] = useState(false)
+  const disclosure=useRef<HTMLDetailsElement>(null)
+  useEffect(()=>{
+    if(openForAssistant&&disclosure.current) disclosure.current.open=true
+  },[openForAssistant])
   const query = useQuery({
     queryKey: ['report', listingId], enabled: open,
     queryFn: async () => {
@@ -128,7 +132,7 @@ export function BuyerReport({ listingId, t }: { listingId: string; t: T }) {
       return await response.json() as { id: string; reference: string; details: Record<string, string | null> } | null
     },
   })
-  return <details onToggle={event => toggle(event.currentTarget.open)}><summary>{t('Officer report', 'افسر کی رپورٹ')}</summary>
+  return <details ref={disclosure} onToggle={event => toggle(event.currentTarget.open)}><summary>{t('Officer report', 'افسر کی رپورٹ')}</summary>
     {query.isFetching && <p>{t('Loading report…', 'رپورٹ لوڈ ہو رہی ہے…')}</p>}
     {query.isError && <button onClick={() => void query.refetch()}>{t('Retry loading report', 'رپورٹ دوبارہ لوڈ کریں')}</button>}
     {query.data === null && <p>{t('No completed officer report.', 'افسر کی مکمل رپورٹ موجود نہیں۔')}</p>}
