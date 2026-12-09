@@ -540,8 +540,8 @@ function App() {
       {session.isPending ? <p role="status">{t('Loading…', 'لوڈ ہو رہا ہے…')}</p> : user ?
         <Routes><Route path="/:role" element={location.pathname !== '/' + user.role ? <Navigate to={'/' + user.role} replace /> : <>
           {page === 'home' && <Dashboard role={user.role} t={t} overview={overview.data} failed={overview.isError}
-            voiceHelp={user.role==='farmer'?<button type="button" className="hero-action" lang="ur" onClick={()=>openVoice()}>
-              بول کر بات کریں</button>:voiceButton} messages={recentMessages} />}
+            voiceHelp={user.role==='farmer'?<button type="button" className="hero-action" onClick={()=>openVoice()}>
+              {t('Voice Help', 'صوتی مدد')}</button>:voiceButton} messages={recentMessages} />}
           {feedback && <p role="status">{translate(feedback)}</p>}
 
           <section className="panel" id="notifications" hidden={page !== 'notifications'}>
