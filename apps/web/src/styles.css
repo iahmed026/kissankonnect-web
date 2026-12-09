@@ -178,8 +178,18 @@ body { min-width: 0; font-size: 15px; }
 .farmer-banner-brand { position: absolute; top: 3%; right: 1%; width: 19%; }
 .hero-eyebrow { color: #eaf4b8; font-weight: 800; font-size: 12px; text-transform: uppercase; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 9px; }
-.banner-farmer .hero-actions { position: absolute; inset-inline-start: 17px; bottom: 9px; }
 .hero-action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 14px; border-radius: 10px; background: #f8fde9; color: #184b30; font-weight: 750; text-align: center; }
+@media (width > 760px) {
+  .banner-farmer .hero-actions { position: absolute; inset: 0; pointer-events: none; }
+  .banner-farmer .hero-actions .hero-action {
+    position: absolute; top: 49.7%; height: 14.3%; min-height: 0; padding: 0;
+    background: transparent; color: transparent; pointer-events: auto;
+  }
+  .banner-farmer .hero-action:first-child { left: 3.75%; width: 19.42%; }
+  .banner-farmer .hero-action:nth-child(2) { left: 24.42%; width: 18.33%; }
+  .banner-farmer .hero-action:hover,
+  .banner-farmer .hero-action:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+}
 .dashboard-shortcuts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; margin-block: 15px; }
 .dashboard-shortcuts a { display: grid; align-content: start; gap: 4px; min-height: 106px; padding: 13px 14px; border-radius: 15px; background: #fffef9; border: 1px solid var(--line); box-shadow: var(--shadow); overflow-wrap: anywhere; }
 .dashboard-shortcuts a:hover { background: #eef6e9; }

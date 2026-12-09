@@ -27,6 +27,23 @@ async function mockAssistant(page:Page) {
   })
 }
 
+test('farmer banner buttons open crop selling and voice help',async({page})=>{
+  await mockAssistant(page)
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{throw new DOMException('Denied','NotAllowedError')}})
+  })
+  await page.goto('/farmer')
+  const banner=page.locator('.banner-farmer')
+  const art=await banner.locator('.farmer-banner-art').boundingBox()
+  if(!art) throw new Error('Farmer banner is missing')
+  await page.mouse.click(art.x+art.width*.33,art.y+art.height*.57)
+  await expect(page.getByRole('region',{name:'زرعی معاون'})).toBeVisible()
+  await page.getByRole('button',{name:'گفتگو ختم کریں'}).click()
+  await page.mouse.click(art.x+art.width*.13,art.y+art.height*.57)
+  await expect(page).toHaveURL(/#crops$/)
+  await expect(page.locator('#crops form').getByLabel('Quantity',{exact:true})).toBeVisible()
+})
+
 test('browser Urdu dictation works without opening realtime voice',async({page})=>{
   await page.addInitScript(value=>{
     Object.defineProperty(window,'SpeechRecognition',{configurable:true,value:class {
