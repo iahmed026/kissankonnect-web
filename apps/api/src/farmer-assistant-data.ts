@@ -38,10 +38,11 @@ export function chooseTopic(text:string,previous?:string|null):Topic {
   if (/weather|forecast|barish|baarish|mausam|mosam|موسم|بارش|پیشگوئی/.test(input)) return 'weather'
   if (/mandi|market rate|market price|live price|منڈی|بازار.*قیمت/.test(input)) return 'market'
   if (/expense|break.even|profit|revenue|kharcha|kharche|munafa|خرچ|منافع|لاگت|آمدنی/.test(input)) return 'expenses'
-  if (/agreement|delivery|dispatch|handover|payment|dispute|receipt|adaigi|معاہد|ترسیل|روانگی|ادائیگی|تنازع|وصولی/.test(input) || /\bag-\d+/i.test(input)) return 'agreements'
-  if (/bid|counteroffer|offers|peshkash|پیشکش|بولی/.test(input)) return 'bids'
+  if (/agreement|delivery|dispatch|handover|payment|dispute|receipt|adaigi|معاہد|ترسیل|روانگی|ادائیگی|تنازع|وصولی|خریدار.*(مل|موصول)|رقم.*باقی/.test(input) || /\bag-\d+/i.test(input)) return 'agreements'
+  if (/bid|counteroffer|offers|peshkash|پیشکش|بولی|بولیاں/.test(input)) return 'bids'
   if (/training|scheme|extension|government|تربیت|اسکیم|زرعی دفتر/.test(input)) return 'support'
-  if (/listing|sell crop|list crop|bech|فروخت|درج|kilos?|maunds?|mond|\bmann?\b|من\s|basmati|باسمتی|مقدار.*کر|quantity.*change|change.*quantity/.test(input)) return 'listing'
+  if (/listing|sell crop|list crop|bech|فروخت|درج|لسٹنگ|kilos?|maunds?|mond|\bmann?\b|من\s|basmati|باسمتی|مقدار.*کر|quantity.*change|change.*quantity|quantity\s+\d|miqda{1,2}r\s+\d/.test(input)) return 'listing'
+  if(previous==='listing'&&/قیمت|کٹائی|پیکنگ|ذخیر|قسم|مقدار|تفصیل|price|harvest|packaging|variety/.test(input)) return 'listing'
   if (/^(what about|and |what if|how about|aur |phir |اور |پھر )/.test(input) &&
       ['listing','bids','agreements','expenses','market','weather','support'].includes(previous??'')) return previous as Topic
   return 'guidance'
@@ -69,7 +70,7 @@ async function jsonFeed(url:string|undefined) {
     } finally { await reader.cancel().catch(()=>undefined) }
   } catch {return null}
 }
-export async function farmerSources(userId:string,topic:Topic,options:{crop?:string;district?:string;reference?:string;season?:string}):Promise<Source[]> {
+export async function farmerSources(userId:string,topic:Topic,options:{crop?:string;district?:string;reference?:string;season?:string},role:'farmer'|'buyer'='farmer'):Promise<Source[]> {
   if(topic==='listing') {
     const {rows}=await database().query(`select reference::text,crop,variety,quantity::text,unit,unit_price::text,district,status
       from kissan.crop_listings where farmer_id=$1 and ($2::text is null or reference::text=$2)
@@ -80,7 +81,9 @@ export async function farmerSources(userId:string,topic:Topic,options:{crop?:str
     const {rows}=await database().query(`select l.reference::text as listing,l.crop,o.quantity::text,l.unit,
       o.unit_price::text as price,round(o.unit_price/case when l.unit='maund' then 40 else 1 end, 2)::text as price_per_kg,
       o.status,o.updated_at from kissan.offers o join kissan.crop_listings l on l.id=o.listing_id
-      where l.farmer_id=$1 and ($2::text is null or l.reference::text=$2) order by o.updated_at desc limit 8`,[userId,options.reference??null])
+      where (case when $4='buyer' then o.buyer_id else l.farmer_id end)=$1
+        and ($2::text is null or l.reference::text=$2) and ($3::text is null or l.crop=$3)
+      order by o.updated_at desc limit 8`,[userId,options.reference??null,options.reference?null:options.crop??null,role])
     return [{kind:'bids',available:true,label:'KissanKonnect bids',rows}]
   }
   if(topic==='agreements') {
@@ -110,7 +113,8 @@ export async function farmerSources(userId:string,topic:Topic,options:{crop?:str
         and a.kind='outcome' and a.actor_id=l.farmer_id and a.created_at>transfer.at order by a.created_at desc,a.id desc limit 1) farmer_outcome on true
       left join lateral (select a.detail from kissan.agreement_actions a where a.order_id=r.id and a.version=g.active_version
         and a.kind='outcome' and a.actor_id=o.buyer_id and a.created_at>transfer.at order by a.created_at desc,a.id desc limit 1) buyer_outcome on true
-      where l.farmer_id=$1 and ($2::text is null or g.reference::text=$2) order by g.reference desc limit 6`,[userId,options.reference??null])
+      where (case when $3='buyer' then o.buyer_id else l.farmer_id end)=$1
+        and ($2::text is null or g.reference::text=$2) order by g.reference desc limit 6`,[userId,options.reference??null,role])
     return [{kind:'agreements',available:true,label:'KissanKonnect agreements',rows:rows.map(row=>{
       const balance=scaled(row.amount_due_before_adjustments,2)-scaled(row.agreed_adjustment??'0',2)-scaled(row.farmer_confirmed_paid,2)
       return {...row,outstanding:decimal(balance>0n?balance:0n,2)}

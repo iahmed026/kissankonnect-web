@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { listingPatch } from '../../../packages/shared/farmer-assistant'
 import type { ListingPatch } from '../../../packages/shared/farmer-assistant'
+import type { VoiceNavigation } from '../../../packages/shared/farmer-assistant'
 import { compressPhoto } from './photo'
 import { useMarketplaceSettings } from './Settings'
 import { MakeOffer } from './Offers'
@@ -9,9 +10,11 @@ import { useQuery } from '@tanstack/react-query'
 import type { FormEvent } from 'react'
 import { cropDraft } from '../../../packages/shared/crops'
 
+type AiInspectionPhoto = { photoId: string; stage: number; observations: string | null }
 type Crop = {
   id: string; reference: string; crop: string; variety: string; district: string; description: string
-  photos: string[]; farmer_name: string; contact_phone: string | null; has_seller_photo: boolean; saved: boolean;
+  photos: string[]; ai_inspection?: AiInspectionPhoto[]; farmer_name: string; contact_phone: string | null; has_seller_photo: boolean; saved: boolean;
+  ai_visual_grade?: 'A' | 'B' | 'C' | null
   average_rating: string | null; rating_count: number; inspected: boolean;
   quantity: string; available: string; sold: string; reserved: string; unit: string; unit_price: string; passed: number; status: string; partial_allowed: boolean
 }
@@ -29,13 +32,43 @@ const stages = [
   ['Photograph the lot, open sack or container.', 'ذخیرے، کھلی بوری یا برتن کی تصویر لیں۔'],
 ]
 
-export function Market({ farmer, admin = false, userId, t, prepared, view, onEdit, onDraft, openVoice }: {
+function AiInspection({ crop, t, open }: {
+  crop: Crop; t: (en: string, ur: string) => string; open?: boolean
+}) {
+  const photos = crop.ai_inspection
+  if (!photos?.length) return null
+  return <details className="crop-ai-inspection" open={open}>
+    <summary><span className="crop-ai-tag">{crop.passed === 3
+      ? t('AI inspection passed', 'اے آئی معائنہ کامیاب')
+      : t('AI inspection in progress', 'اے آئی معائنہ جاری ہے')}</span>
+      {crop.passed === 3 && crop.ai_visual_grade &&
+        <> · {t('AI visual grade', 'اے آئی تصویری گریڈ')} <bdi>{crop.ai_visual_grade}</bdi></>}
+    </summary>
+    <div className="crop-ai-photos evidence-grid">
+      {photos.map(photo => <figure key={photo.photoId}>
+        <img loading="lazy" src={'/api/crops/photos/' + photo.photoId}
+          alt={t('Crop inspection photo', 'فصل کے معائنے کی تصویر') + ' ' + photo.stage} />
+        <figcaption>
+          <strong>{t('AI observations', 'اے آئی کے مشاہدات')} · {photo.stage}/3</strong>
+          {photo.observations && <p dir="auto">{photo.observations}</p>}
+        </figcaption>
+      </figure>)}
+    </div>
+  </details>
+}
+
+export function Market({ farmer, admin = false, userId, t, prepared, view, onEdit, onDraft, openVoice, reviewListing, assistantFilters, assistantOffer, inspectionReference, reportReference }: {
   farmer:boolean; admin?:boolean; userId:string; t:(en:string,ur:string)=>string; prepared:ListingPatch|null;
-  view:string; onEdit:()=>void; onDraft:(draft:ListingPatch)=>void; openVoice:()=>void;
+  view:string; onEdit:()=>void; onDraft:(draft:ListingPatch)=>void; openVoice:()=>void;reviewListing?:{reference?:string};
+  assistantFilters?:VoiceNavigation['filters'];
+  assistantOffer?:VoiceNavigation['offer'];
+  inspectionReference?:string;
+  reportReference?:string;
 }) {
   const [crop, choose] = useState('wheat')
   const [editing,setEditing] = useState('')
   const [estimated,setEstimated] = useState('')
+  const [spokenCrop,setSpokenCrop]=useState('')
   const draftKey='kk-crop-form:'+userId
   const settings = useMarketplaceSettings()
   const draftForm = useRef<HTMLFormElement>(null)
@@ -44,11 +77,14 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
   useEffect(() => {
     if (!prepared || !draftForm.current) return
     const nextCrop=prepared.crop??crop
-    if (prepared.crop) choose(prepared.crop)
+    if (prepared.crop) {choose(prepared.crop);setSpokenCrop(prepared.crop)}
     const form = draftForm.current
     for (const [name, value] of Object.entries(prepared)) {
       const control = form.elements.namedItem(name)
-      if (value && (control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) control.value = value
+      if (value && (control instanceof HTMLInputElement || control instanceof HTMLSelectElement) && control.value!==value) {
+        control.value = value
+        control.dataset.assistantField='true'
+      }
     }
     remember(form,nextCrop)
   }, [prepared])
@@ -110,13 +146,30 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
   const [photoUrl, preview] = useState('')
   const [offset, setOffset] = useState(0)
   const [criteria, setCriteria] = useState<Record<string,string>>({})
+  const [offerReference,setOfferReference]=useState<string>()
+  useEffect(()=>{
+    if(farmer||admin||!assistantOffer) return
+    setOfferReference(assistantOffer.reference)
+    setOffset(0)
+  },[admin,assistantOffer,farmer])
+  useEffect(()=>{
+    if(farmer||admin||!assistantFilters) return
+    const {crop,...filters}=assistantFilters
+    setFilter(crop??'')
+    setCriteria(filters)
+    setOfferReference(undefined)
+    setOffset(0)
+  },[admin,assistantFilters,farmer])
   useEffect(() => setOffset(0), [view])
   const listingFilter: Record<string, string> = view === 'saved' ? { saved: 'true' } : view === 'reports' ? { inspected: 'true' } : {}
+  const targetReference=farmer&&view==='my-crops'?inspectionReference:view==='crops'?offerReference:
+    !farmer&&!admin&&view==='reports'?reportReference:undefined
   const rows = useQuery({
-    queryKey: ['crops', userId, filter, offset, criteria, view],
+    queryKey: ['crops', userId, filter, offset, criteria, view, targetReference],
     queryFn: async () => {
-      const query = new URLSearchParams({ ...criteria, ...listingFilter, offset: String(offset) })
-      if (filter) query.set('crop', filter)
+      const query = new URLSearchParams(targetReference
+        ? {...listingFilter,reference:targetReference,offset:'0'}
+        : {...criteria,...listingFilter,...(filter?{crop:filter}:{}),offset:String(offset)})
 
       const response = await fetch('/api/crops?' + query)
       if (!response.ok) throw new Error()
@@ -124,6 +177,16 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
     },
   })
   const listing = rows.data?.find(item => item.id === selected)
+  useEffect(()=>{
+    if(!farmer||!reviewListing||view==='my-crops') return
+    const target=rows.data?.find(item=>item.reference===reviewListing.reference&&item.status==='draft')
+    if(target&&target.id!==selected) {select(target.id);return}
+    const frame=requestAnimationFrame(()=>{
+      const destination=document.getElementById('crop-listing-review')??draftForm.current
+      destination?.scrollIntoView({block:'start'})
+    })
+    return ()=>cancelAnimationFrame(frame)
+  },[farmer,reviewListing,rows.data,selected,view])
   const stage = (listing?.passed || 0) + 1
   const grain = (id: string) => grains.find(value => value[0] === id) || grains[0]
 
@@ -269,11 +332,15 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
   return <>
     {farmer && <section className="panel" id="crops" hidden={view === 'my-crops'}>
       <h2>{editing?t('Edit crop draft','فصل کا مسودہ تبدیل کریں'):t('Sell a crop', 'فصل فروخت کریں')}</h2>
-      <button type="button" className="secondary" onClick={openVoice}>{t('List Crop by Voice','بول کر فصل درج کریں')}</button>
-      <form ref={draftForm} onInput={event=>remember(event.currentTarget)} onSubmit={save}>
+      <button type="button" className="secondary" lang="ur" onClick={openVoice}>بول کر فارم بھریں</button>
+      <form ref={draftForm} onInput={event=>{
+        if(event.target instanceof HTMLElement) delete event.target.dataset.assistantField
+        remember(event.currentTarget)
+      }} onSubmit={save}>
         <div className="grain-grid">{grains.filter(([id])=>settings.data?.supported_crops.includes(id) ?? true).map(([id, en, ur]) => <button key={id} type="button"
-          className={crop === id ? 'grain' : 'grain secondary'} aria-pressed={crop === id} onClick={() => {
+          className={crop === id ? 'grain' : 'grain secondary'} data-assistant-field={spokenCrop===id?'true':undefined} aria-pressed={crop === id} onClick={() => {
             choose(id)
+            setSpokenCrop('')
             if(draftForm.current) remember(draftForm.current,id)
           }}>
           <img alt="" src={'/art/' + id + '.webp'} />{t(en, ur)}
@@ -308,10 +375,11 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
       </form>
     </section>}
     {notice && <p role="status">{notice}</p>}
-    {view !== 'my-crops' && listing?.status === 'draft' && <section className="panel">
+    {view !== 'my-crops' && listing?.status === 'draft' && <section className="panel" id="crop-listing-review">
       <h2>{t('Crop photo check', 'فصل کی تصاویر کی جانچ')} · KK-{listing.reference}</h2>
       <p>{t('AI visual screening checks visible grain quality. An officer can measure grain quality in person.',
         'تصویری جانچ اناج کی ظاہری حالت دیکھتی ہے۔ افسر موقع پر اناج کے معیار کی پیمائش کر سکتا ہے۔')}</p>
+      <AiInspection crop={listing} t={t} open />
       {stage <= 3 ? <form key={listing.id + ':' + stage} onSubmit={checkPhoto}>
         <strong>{stage}/3 · {t(stages[stage - 1][0], stages[stage - 1][1])}</strong>
         {'speechSynthesis' in window && <button type="button" className="secondary" onClick={() => {
@@ -341,12 +409,13 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
     <section className="panel" hidden={farmer && view === 'crops'}>
       <h2 id={farmer ? undefined : "crops"}>{farmer ? t('My crops', 'میری فصلیں') : admin ? t('Grain listing oversight', 'اناج کی فہرستوں کی نگرانی') : view === 'saved' ? t('Saved grains', 'محفوظ اناج') : view === 'reports' ? t('Inspection reports', 'معائنہ رپورٹس') : t('Grain marketplace', 'اناج منڈی')}</h2>
       {!farmer && <label>{t('Filter by grain', 'اناج کے لحاظ سے دیکھیں')}<select value={filter} onChange={event => {
-        setOffset(0); setFilter(event.target.value)
+        setOffset(0); setOfferReference(undefined); setFilter(event.target.value)
       }}><option value="">{t('All grains', 'تمام اناج')}</option>
         {grains.map(([id, en, ur]) => <option key={id} value={id}>{t(en, ur)}</option>)}</select></label>}
       {!farmer && <details><summary>{t('Search and filters', 'تلاش اور فلٹر')}</summary>
         <form onSubmit={event=>{
           event.preventDefault()
+          setOfferReference(undefined)
           const data=new FormData(event.currentTarget)
           setCriteria(Object.fromEntries([...data].filter(([,value])=>typeof value==='string'&&value.trim()).map(([key,value])=>[key,String(value).trim()])))
           setOffset(0)
@@ -356,6 +425,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
           <label>{t('Minimum available kilograms', 'کم از کم دستیاب کلوگرام')}<input name="minimumKg" inputMode="decimal" pattern="[0-9]{1,10}(\.[0-9]{1,3})?"/></label>
           <label>{t('Maximum price per kilogram (PKR)', 'فی کلو زیادہ سے زیادہ قیمت (روپے)')}<input name="maximumPriceKg" inputMode="decimal" pattern="[0-9]{1,10}(\.[0-9]{1,2})?"/></label>
           <label className="terms"><input type="checkbox" name="inspected" value="true"/>{t('Officer inspected', 'افسر کا معائنہ شدہ')}</label>
+          <label className="terms"><input type="checkbox" name="aiVerified" value="true"/>{t('AI photo inspection passed', 'اے آئی تصویری معائنہ کامیاب')}</label>
           {!admin && <label className="terms"><input type="checkbox" name="saved" value="true"/>{t('Saved listings only', 'صرف محفوظ فہرستیں')}</label>}
           <label>{t('Sort by', 'ترتیب')}<select name="sort">
             <option value="newest">{t('Newest', 'نئی فصلیں')}</option>
@@ -364,7 +434,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
           </select></label>
           <div className="actions">
             <button>{t('Apply filters', 'فلٹر لگائیں')}</button>
-            <button className="secondary" type="reset" onClick={()=>{setCriteria({});setOffset(0);setFilter('')}}>{t('Clear filters','فلٹر ہٹائیں')}</button>
+            <button className="secondary" type="reset" onClick={()=>{setCriteria({});setOffset(0);setFilter('');setOfferReference(undefined)}}>{t('Clear filters','فلٹر ہٹائیں')}</button>
           </div>
         </form>
       </details>}
@@ -412,8 +482,11 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
                 void submit('/'+item.id+'/visibility',JSON.stringify({action:'remove'}),'application/json')
             }}>{t('Remove listing','فہرست ہٹائیں')}</button>
           </div>}
-          {!farmer && !admin && <>{Number(item.available) > 0 && <MakeOffer listingId={item.id} unit={item.unit} t={t} />}<BuyerReport listingId={item.id} t={t} /></>}
-          {farmer && item.status === 'published' && <RequestInspection listingId={item.id} t={t} />}
+          {!farmer && !admin && <>{Number(item.available) > 0 && <MakeOffer listingId={item.id} reference={item.reference} unit={item.unit} t={t}
+            prepared={offerReference===item.reference?assistantOffer:undefined} />}<BuyerReport listingId={item.id} t={t}
+              openForAssistant={view==='reports'&&targetReference===item.reference} /></>}
+          {farmer && item.status === 'published' && <RequestInspection listingId={item.id} t={t}
+            openForAssistant={targetReference===item.reference} />}
           {item.status === 'draft' && <button className="secondary" onClick={() => {
             if (photoUrl) URL.revokeObjectURL(photoUrl)
             preview(''); select(item.id); onEdit()

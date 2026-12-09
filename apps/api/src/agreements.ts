@@ -65,6 +65,7 @@ export function agreements(account: (token: unknown) => Promise<Actor>, cookie: 
   addManagedAgreements(router, req => account(req.cookies[cookie]), reauthenticate)
   router.get('/agreements', async (req, res) => {
     const user = await account(req.cookies[cookie])
+    const reference=z.string().regex(/^\d{1,18}$/).optional().parse(req.query.reference)
     const { rows } = await database().query(
       `select g.id,g.reference::text,g.document,g.document_hash,g.created_at,g.status,
        l.farmer_id=$1 as is_farmer,o.buyer_id=$1 as is_buyer,s.expires_at,
@@ -85,8 +86,9 @@ export function agreements(account: (token: unknown) => Promise<Actor>, cookie: 
        from kissan.purchase_agreements g join kissan.offers o on o.id=g.offer_id
        join kissan.crop_listings l on l.id=o.listing_id join kissan.stock_reservations s on s.offer_id=o.id
        left join kissan.orders ord on ord.agreement_id=g.id left join kissan.payment_receipts p on p.order_id=ord.id
-       where o.buyer_id=$1 or l.farmer_id=$1 or ($2='admin' and coalesce(g.document->>'templateVersion','')<>$3)
-       order by g.reference desc limit 40`, [user.id, user.role, managedAgreementTemplate])
+       where (o.buyer_id=$1 or l.farmer_id=$1 or ($2='admin' and coalesce(g.document->>'templateVersion','')<>$3))
+       and ($4::text is null or g.reference::text=$4)
+       order by g.reference desc limit 40`, [user.id, user.role, managedAgreementTemplate,reference??null])
     res.set('Cache-Control','no-store').json(rows.map(row => {
       for (const party of [row.document.farmerRecord,row.document.buyerRecord]) {
         if (party?.cnic) party.cnic = revealCnic(party.cnic)

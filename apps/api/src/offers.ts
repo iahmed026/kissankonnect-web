@@ -20,6 +20,8 @@ export function offers(account: (token: unknown) => Promise<Participant>, cookie
     const user = await account(req.cookies[cookie])
     if (!['buyer', 'farmer'].includes(user.role)) throw new HttpError(403, 'forbidden')
     const before = z.string().regex(/^\d{1,18}$/).optional().parse(req.query.before) ?? '9223372036854775807'
+    const listingReference=z.string().regex(/^\d{1,18}$/).optional().parse(req.query.listing)
+    const offerReference=z.string().regex(/^\d{1,18}$/).optional().parse(req.query.offer)
     const { rows } = await database().query(
       `select o.id,o.reference::text,o.listing_id,l.reference::text as listing_reference,l.crop,l.unit,o.quantity,
        o.unit_price,o.revision,o.proposed_by,
@@ -27,7 +29,10 @@ export function offers(account: (token: unknown) => Promise<Participant>, cookie
        s.expires_at
        from kissan.offers o join kissan.crop_listings l on l.id=o.listing_id
        left join kissan.stock_reservations s on s.offer_id=o.id left join kissan.purchase_agreements g on g.offer_id=o.id
-       where (o.buyer_id=$1 or l.farmer_id=$1) and o.reference<$2 order by o.reference desc limit 20`, [user.id, before])
+       where (o.buyer_id=$1 or l.farmer_id=$1) and o.reference<$2
+       and ($3::text is null or l.reference::text=$3)
+       and ($4::text is null or o.reference::text=$4) order by o.reference desc limit 20`,
+      [user.id,before,listingReference??null,offerReference??null])
     res.json(rows)
   })
   router.post('/offers', async (req, res) => {
