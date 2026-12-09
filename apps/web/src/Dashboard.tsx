@@ -130,9 +130,8 @@ export function Dashboard({ role, t, overview, failed, messages, voiceHelp }: {
           <p className="hero-description">{t(...info.description)}</p>
         </div>
         <div className="farmer-banner">
-          <img className="farmer-banner-art" src="/art/farmerbanner.webp" width={1200} height={461}
+          <img className="farmer-banner-art" src="/art/farmer-banner-no-logo.webp" width={1200} height={461}
             alt={t('Welcome banner for Pakistani farmers', 'پاکستانی کسانوں کے لیے خوش آمدید')} />
-          <div className="farmer-banner-brand"><BrandLogo decorative /></div>
         </div>
       </> : <>
         <p className="hero-eyebrow">{t(...info.eyebrow)}</p>

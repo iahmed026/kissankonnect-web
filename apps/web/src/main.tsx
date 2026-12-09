@@ -594,9 +594,7 @@ function App() {
 
         </>} /><Route path="*" element={<Navigate to={'/' + user.role} replace />} /></Routes>
         : <div className="auth-layout">
-          <aside className="auth-market-rail" aria-hidden="true">
-            <BrandLogo decorative />
-          </aside>
+          <aside className="auth-market-rail" aria-hidden="true" />
           <div className="auth-market-form">
           <Routes>
           <Route path="/register" element={authForm(true)} />
