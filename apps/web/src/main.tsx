@@ -484,6 +484,7 @@ function App() {
           <strong>🎙 {canUseAssistant ? t('AI Voice Helper', 'اے آئی صوتی معاون') : t('Voice Help', 'صوتی مدد')}</strong>
           <p>{t('Get guidance in Urdu and English.', 'اردو اور انگریزی میں رہنمائی حاصل کریں۔')}</p>
           {canUseAssistant ? <button type="button" className="hero-action" onClick={() => { setAssistantOpen(true); setMenuOpen(false) }}>
+            <img className="assistant-avatar" src="/art/assistant-robot.webp" alt="" width={32} height={32} />
             {t('Open voice assistant', 'صوتی معاون کھولیں')}
           </button> : voiceButton}
         </div>}
