@@ -461,7 +461,7 @@ export function Market({ farmer, admin = false, userId, t, prepared, view, onEdi
             <p>{item.passed===3 ? t('AI visual screening passed','اے آئی تصویری جانچ مکمل') : t('Photo screening incomplete','تصویری جانچ نامکمل')}</p>
             <p>{item.inspected ? t('Officer inspection complete','افسر کا معائنہ مکمل') : t('No completed officer inspection','افسر کا مکمل معائنہ موجود نہیں')}</p>
             <p>{item.partial_allowed ? t('Partial purchase allowed','جزوی خریداری کی اجازت') : t('Full lot only','صرف پوری فصل')}</p>
-            <div className="grain-grid evidence-grid">{item.photos.map(photo=><img key={photo} loading="lazy" src={'/api/crops/photos/'+photo}
+            <div className="grain-grid evidence-grid">{(item.photos??[]).map(photo=><img key={photo} loading="lazy" src={'/api/crops/photos/'+photo}
               alt={t('Farmer crop photograph','کسان کی فصل کی تصویر')}/>)}</div>
           </details>
           {!farmer && !admin && <div className="actions">
