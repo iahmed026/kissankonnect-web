@@ -127,23 +127,7 @@ body { min-width: 0; font-size: 15px; }
   flex-direction: column;
   padding: 16px 9px;
 }
-.brand-logo {
-  display: block;
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1240 / 760;
-  overflow: hidden;
-  border-radius: 6px;
-}
-/* Hide the outer margin of the original 3000px image. */
-.brand-logo img {
-  position: absolute;
-  width: calc(3000 / 1240 * 100%);
-  max-width: none;
-  height: auto;
-  left: calc(-880 / 1240 * 100%);
-  top: calc(-1030 / 760 * 100%);
-}
+.brand-logo { display: block; width: 100%; height: auto; border-radius: 6px; }
 .workspace-brand { display: block; width: clamp(128px, 32vw, 185px); min-width: 0; }
 .sidebar .workspace-brand { margin: 2px 4px 12px; }
 .workspace-mobile-brand { display: none; }
