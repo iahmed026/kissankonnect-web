@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { VoiceNavigation } from '../../../packages/shared/farmer-assistant.js'
 import type { FormEvent, ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { agreementAmount, decimal, managedTerms, scaled } from '../../../packages/shared/agreement-fulfillment.js'
@@ -138,10 +139,23 @@ function TermsForm({ item,t,post,pending,version }:{
   </form>
 }
 
-function ActionForm({id,version,kind,t,post,pending,title,children,build,evidence=false}:{
+function ActionForm({id,version,kind,t,post,pending,title,children,build,evidence=false,prepared}:{
   id:string; version:number; kind:FulfillmentAction['kind']; t:Translate; post:Post; pending:boolean;
-  title:string; children:ReactNode; build:(form:FormData)=>Record<string,unknown>; evidence?:boolean
+  title:string; children:ReactNode; build:(form:FormData)=>Record<string,unknown>; evidence?:boolean;prepared?:VoiceNavigation['shipment']
 }) {
+  const details=useRef<HTMLDetailsElement>(null)
+  const formNode=useRef<HTMLFormElement>(null)
+  useEffect(()=>{
+    if(!prepared||!details.current||!formNode.current) return
+    details.current.open=true
+    for(const [name,value] of Object.entries(prepared)) {
+      const field=formNode.current.elements.namedItem(name)
+      if(field instanceof HTMLInputElement&&value!==undefined) {
+        field.value=value
+        field.dataset.assistantField='true'
+      }
+    }
+  },[prepared])
   const last=useRef<{key:string; payload:string}|null>(null)
   const [uploadMessage,setUploadMessage]=useState('')
   async function submit(event:FormEvent<HTMLFormElement>) {
@@ -163,8 +177,8 @@ function ActionForm({id,version,kind,t,post,pending,title,children,build,evidenc
     }
     element.reset()
   }
-  return <details><summary>{title}</summary>
-    <form onSubmit={submit}>{children}
+  return <details ref={details}><summary>{title}</summary>
+    <form ref={formNode} onSubmit={submit}>{children}
       {evidence&&<label>{t('Photo evidence (optional)','تصویری ثبوت (اختیاری)')}<input type="file" name="evidence" accept="image/jpeg,image/png"/></label>}
       <button disabled={pending}>{title}</button>
     </form>
@@ -227,7 +241,9 @@ function AgreementPdf({item,version,t}:{item:ManagedItem;version:Version;t:Trans
   </div>
 }
 
-export function ManagedAgreement({item,t,post,pending}:{item:ManagedItem;t:Translate;post:Post;pending:boolean}) {
+export function ManagedAgreement({item,t,post,pending,voiceTarget}:{item:ManagedItem;t:Translate;post:Post;pending:boolean;voiceTarget?:VoiceNavigation}) {
+  const detailNode=useRef<HTMLDetailsElement>(null)
+  useEffect(()=>{if(voiceTarget&&detailNode.current) detailNode.current.open=true},[voiceTarget])
   const acceptanceForm=useRef<HTMLFormElement>(null)
   const doc=item.document
   const version=item.versions[0]
@@ -261,7 +277,7 @@ export function ManagedAgreement({item,t,post,pending}:{item:ManagedItem;t:Trans
   const qty=<Input name="quantity" label={t('Quantity','مقدار')+' ('+unit+')'} pattern={quantityPattern}/>
   const actionProps={id:item.id,version:active?.version??0,t,post,pending}
   return <article className="managed-agreement">
-    <details>
+    <details ref={detailNode}>
       <summary>AG-{item.reference} · {crop} · {doc.quantity} {unit} · {pkr(deliveryTerms?decimal(totalAgreementAmount(doc.total,deliveryTerms),2):doc.total)} · {item.is_farmer?doc.buyer:doc.farmer} · {t(...(statusLabels[completed?'completed':item.status]??statusLabels.awaiting_buyer))}
         {deliveryTerms&&<small>{t(...optionLabels[deliveryTerms.option])} · {deliveryTerms.expectedDate}</small>}
       </summary>
@@ -353,7 +369,7 @@ export function ManagedAgreement({item,t,post,pending}:{item:ManagedItem;t:Trans
         </details>
       })}
       {live&&<>
-        {item.is_farmer&&<ActionForm {...actionProps} kind="shipment" evidence title={active.terms.option==='farm_pickup'?t('Confirm handover','حوالگی کی تصدیق'):t('Confirm dispatch','روانگی کی تصدیق')}
+        {item.is_farmer&&<ActionForm {...actionProps} kind="shipment" evidence prepared={voiceTarget?.shipment} title={active.terms.option==='farm_pickup'?t('Confirm handover','حوالگی کی تصدیق'):t('Confirm dispatch','روانگی کی تصدیق')}
           build={f=>({at:dateTime(f),quantity:text(f,'quantity'),notes:text(f,'notes')})}>{time}{qty}{notes}</ActionForm>}
         {item.is_buyer&&shipmentOptions.length>0&&<ActionForm {...actionProps} kind="receipt" evidence title={t('Confirm receipt','وصولی کی تصدیق')}
           build={f=>({shipmentId:text(f,'shipmentId'),at:dateTime(f),quantity:text(f,'quantity'),condition:text(f,'condition'),matches:f.has('matches'),discrepancy:text(f,'discrepancy'),notes:text(f,'notes')})}>

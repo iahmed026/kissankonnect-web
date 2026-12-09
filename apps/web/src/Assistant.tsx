@@ -1,29 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { compressPhoto } from './photo'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRealtimeFarmerVoice } from './useRealtimeFarmerVoice'
 import { estimateInput, estimateProfit, expenseDraft, listingPatch, listingRequired } from '../../../packages/shared/farmer-assistant'
-import type { ListingPatch, Topic } from '../../../packages/shared/farmer-assistant'
+import type { ListingPatch, Topic, VoiceNavigation } from '../../../packages/shared/farmer-assistant'
 
 type T = (english:string,urdu:string)=>string
 type Labels = Record<string,[string,string]>
 export type Prepared = ListingPatch
 type Source = {kind:string;available:boolean;label:string;asOf?:string;url?:string;rows?:Record<string,unknown>[]}
-type Answer = {text:string;destination:string|null;patch:ListingPatch;missing:string[];expense:Record<string,string>;
+type Answer = {text:string;destination:string|null;navigation?:VoiceNavigation;confirmation?:{token:string;summary:string};patch:ListingPatch;missing:string[];expense:Record<string,string>;
   estimate:ReturnType<typeof estimateProfit>|null;note:string|null;sources:Source[];topic:Topic}
 type Turn = {id:string;message:string;reply:string;language?:string}
-type Recognition = {
-  lang:string;start():void;stop():void;abort():void
-  onresult:((event:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void)|null
-  onerror:(()=>void)|null;onend:(()=>void)|null
-}
-type SpeechWindow = Window & {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition}
-const topicLabels:Labels={
-  auto:['Choose automatically','خود منتخب کریں'],guidance:['Crop planning and care','فصل کی منصوبہ بندی اور دیکھ بھال'],
-  listing:['Crop listing','فصل کی فہرست'],bids:['Bids','بولیاں'],agreements:['Agreements, delivery and payments','معاہدے، ترسیل اور ادائیگی'],
-  expenses:['Expenses and profitability','اخراجات اور منافع'],market:['Market rates','منڈی کے نرخ'],weather:['Weather','موسم'],
-  support:['Agricultural services','زرعی خدمات'],
-}
 const fields:Labels={
   crop:['Crop','فصل'],variety:['Variety','قسم'],harvestDate:['Harvest date','کٹائی کی تاریخ'],quantity:['Quantity','مقدار'],
   unit:['Unit','اکائی'],unitPrice:['Price per unit (PKR)','فی اکائی قیمت (روپے)'],locationLabel:['Location','مقام'],
@@ -149,12 +137,23 @@ function ExpenseForm({initial,t,onSaved}:{initial:Record<string,string>;t:T;onSa
   </details>
 }
 
-export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVisible,voiceRequest}:{
-  farmer:boolean;userId:string;language:string;t:T;prepare:(value:Prepared)=>void;draft:ListingPatch;visible:boolean;
-  setVisible:(visible:boolean)=>void;voiceRequest:number
+type BrowserRecognition = {
+  lang:string;start():void;stop():void;abort():void
+  onresult:((event:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void)|null
+  onerror:(()=>void)|null;onend:(()=>void)|null
+}
+type SpeechWindow=Window & {
+  SpeechRecognition?:new()=>BrowserRecognition
+  webkitSpeechRecognition?:new()=>BrowserRecognition
+}
+
+export function Assistant({farmer,userId,page,previousAction,prepare,navigateVoice,draft,visible,setVisible,voiceRequest,voiceListing}:{
+  farmer:boolean;userId:string;prepare:(value:Prepared)=>void;draft:ListingPatch;visible:boolean;
+  navigateVoice:(destination:VoiceNavigation)=>void;setVisible:(visible:boolean)=>void;voiceRequest:number;voiceListing:boolean
+  page:string;previousAction:VoiceNavigation|null
 }) {
-  const [chatLanguage,setChatLanguage]=useState(language)
-  const tr:T=(en,ur)=>chatLanguage==='ur'?ur:en
+  const chatLanguage='ur'
+  const tr:T=(_en,ur)=>ur
   const [topic,setTopic]=useState<Topic>('auto')
   const [message,setMessage]=useState('')
   const [answer,setAnswer]=useState<Answer|null>(null)
@@ -164,82 +163,128 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
     catch { return {} }
   })
   const [history,setHistory]=useState<Turn[]>([])
-  const [photo,setPhoto]=useState<File|null>(null)
   const [reviewNote,setReviewNote]=useState('')
   const [feedback,setFeedback]=useState('')
   const [busy,setBusy]=useState(false)
-  const [recording,setRecording]=useState(false)
+  const [dictating,setDictating]=useState(false)
+  const recognition=useRef<BrowserRecognition|null>(null)
+  const Speech=(window as SpeechWindow).SpeechRecognition??(window as SpeechWindow).webkitSpeechRecognition
+  const [spoken,setSpoken]=useState('')
+  const [compact,setCompact]=useState(false)
+  const [expanded,setExpanded]=useState(false)
+  const realtime=useRealtimeFarmerVoice((value,transcript)=>send(value,true,transcript),setFeedback,setSpoken)
+  const conversation=realtime.state!=='idle'&&realtime.state!=='disconnected'
+  const requestPending=useRef(false)
+  const cache=useQueryClient()
   const [expenseRecords,setExpenseRecords]=useState<{id:string;crop:string;season:string;category:string;amount:string;spent_on:string}[]|null>(null)
-  const recognizer=useRef<Recognition|null>(null)
   const speak=useRef<HTMLButtonElement>(null)
   const transcript=useRef<HTMLTextAreaElement>(null)
   const opener=useRef<HTMLButtonElement>(null)
   const chatEnd=useRef<HTMLDivElement>(null)
-  const Speech=(window as SpeechWindow).SpeechRecognition||(window as SpeechWindow).webkitSpeechRecognition
   const prior=useQuery({queryKey:['assistant-history',userId],enabled:visible&&history.length===0,retry:false,queryFn:async()=>{
     const response=await fetch('/api/assistant/history')
     if(!response.ok)throw Error()
     return await response.json() as Turn[]
   }})
   const turns=history.length?history:prior.data??[]
-  useEffect(()=>{setChatLanguage(language)},[language])
   useEffect(()=>{
     try { sessionStorage.setItem(draftKey,JSON.stringify(proposed)) } catch { /* The form remains editable. */ }
   },[draftKey,proposed])
   useEffect(()=>{
     if(!voiceRequest) return
-    setTopic('listing')
+    if(voiceListing) setTopic('listing')
+    setCompact(false)
+    void realtime.start()
     ;(speak.current??transcript.current)?.focus()
   },[voiceRequest])
   useEffect(()=>{
     if(!visible) {
-      recognizer.current?.abort()
-      window.speechSynthesis?.cancel()
+      stopVoice()
     }
   },[visible])
-  useEffect(()=>()=>recognizer.current?.abort(),[])
+  useEffect(()=>()=>{
+    recognition.current?.abort()
+    window.speechSynthesis?.cancel()
+  },[])
   useEffect(()=>{if(visible&&history.length)chatEnd.current?.scrollIntoView?.({block:'end'})},[visible,history.length])
   function close() {
+    stopVoice()
+    setCompact(false)
+    setExpanded(false)
     setVisible(false)
     opener.current?.focus()
   }
-  function voice() {
-    if(!Speech||recognizer.current) return
-    const initial=message.trim()
-    try {
-      setFeedback('')
-      const recordingTool=new Speech()
-      recognizer.current=recordingTool
-      recordingTool.lang=chatLanguage==='ur'?'ur-PK':'en-PK'
-      recordingTool.onresult=event=>{
-        const words=Array.from(event.results).map(result=>result[0]?.transcript??'').join(' ').trim()
-        setMessage([initial,words].filter(Boolean).join(' ').slice(0,1500))
-        transcript.current?.focus()
-      }
-      recordingTool.onerror=()=>setFeedback(tr('Microphone input failed. You can type instead.','مائیک دستیاب نہیں۔ آپ لکھ سکتے ہیں۔'))
-      recordingTool.onend=()=>{recognizer.current=null;setRecording(false)}
-      setRecording(true)
-      recordingTool.start()
-    } catch {recognizer.current=null;setRecording(false);setFeedback(tr('Microphone input failed. You can type instead.','مائیک دستیاب نہیں۔ آپ لکھ سکتے ہیں۔'))}
+  function stopVoice() {
+    recognition.current?.abort()
+    realtime.stop()
+    window.speechSynthesis?.cancel()
   }
-  async function ask(e:FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if(busy||recording) return
-    const form=new FormData(e.currentTarget)
-    const sent=message.trim()
-    if(sent.length<2) return
+  function dictate() {
+    if(recognition.current) {
+      recognition.current.stop()
+      return
+    }
+    if(!Speech) return
+    const input=new Speech()
+    input.lang='ur-PK'
+    input.onresult=event=>{
+      const words=Array.from(event.results).map(result=>result[0]?.transcript??'').join(' ').trim()
+      setMessage(current=>[current.trim(),words].filter(Boolean).join(' ').slice(0,1500))
+      transcript.current?.focus()
+    }
+    const finish=()=>{recognition.current=null;setDictating(false)}
+    const failed=()=>{finish();setFeedback('آواز سے لکھائی دستیاب نہیں۔ آپ سوال لکھ سکتے ہیں۔')}
+    input.onerror=failed
+    input.onend=finish
+    recognition.current=input
+    setFeedback('')
+    setDictating(true)
+    try { input.start() } catch { failed() }
+  }
+  async function confirmPublication(token:string) {
+    if(requestPending.current) return
+    requestPending.current=true
+    setBusy(true)
+    setAnswer(previous=>previous?{...previous,confirmation:undefined}:previous)
+    let reply:string
+    try {
+      const response=await fetch('/api/assistant/confirm-publication',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({token})})
+      if(!response.ok) throw new Error()
+      const result=await response.json() as {reference:string;inspectAfterPublication:boolean}
+      reply='فصل شائع ہو گئی ہے۔ حوالہ نمبر KK-'+result.reference+' ہے۔'+
+        (result.inspectAfterPublication?' افسر کے معائنے کے فارم میں مقام اور فیس دیکھیں۔':'')
+      void cache.invalidateQueries({queryKey:['crops',userId]})
+      navigateVoice({screen:'my-crops',reference:result.reference,inspectListing:result.inspectAfterPublication})
+      setCompact(result.inspectAfterPublication)
+    } catch {
+      reply='اشاعت کی تصدیق نہیں ہو سکی۔ فصل کی موجودہ حالت دیکھیں۔ اگر مسودہ باقی ہے تو دوبارہ اشاعت کی درخواست کریں۔'
+    } finally {
+      requestPending.current=false
+      setBusy(false)
+    }
+    setFeedback(reply)
+    return reply
+  }
+  async function send(value:string,byVoice=false,speechTranscript?:string) {
+    const sent=value.trim()
+    if(requestPending.current||sent.length<2) return
+    const publicationConsent=/^ہاں[،,]?\s+فصل شائع کریں[۔.!]?$/
+    if(answer?.confirmation&&publicationConsent.test(sent)) {
+      if(byVoice&&!publicationConsent.test(speechTranscript?.trim()??'')) {
+        return 'صوتی تصدیق واضح نہیں تھی۔ دوبارہ کہیں: ہاں، فصل شائع کریں۔ آپ تصدیق کا بٹن بھی دبا سکتے ہیں۔'
+      }
+      setMessage('')
+      return confirmPublication(answer.confirmation.token)
+    }
+    setAnswer(previous=>previous?{...previous,confirmation:undefined}:previous)
+    requestPending.current=true
     setBusy(true)
     setFeedback('')
     try {
-      const options=Object.fromEntries(['crop','district','reference','season'].map(key=>[key,read(form,key)]).filter(([,value])=>value))
-      const photoData=photo?await compressPhoto(photo).then(blob=>new Promise<string>((resolve,reject)=>{
-        const reader=new FileReader()
-        reader.onload=()=>resolve(String(reader.result).split(',')[1]??'')
-        reader.onerror=reject
-        reader.readAsDataURL(blob)
-      })):undefined
       const response=await fetch('/api/assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-        message:sent,language:chatLanguage,topic,options,draft:{...draft,...proposed},photo:photoData,
+        message:sent,language:chatLanguage,topic,page,draft:{...draft,...proposed},
+        filters:previousAction?.filters,offer:previousAction?.offer,
       })})
       if(!response.ok) {
         setFeedback(response.status===429?tr('Wait a moment, then try again.','کچھ دیر بعد دوبارہ کوشش کریں۔'):
@@ -247,21 +292,33 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
         return
       }
       const data=await response.json() as Answer
-      setHistory([...turns,{id:crypto.randomUUID(),message:sent,reply:data.text,language:chatLanguage}].slice(-30))
+      const turn={id:crypto.randomUUID(),message:sent,reply:data.text,language:chatLanguage}
+      setHistory(previous=>[...(previous.length?previous:turns),turn].slice(-30))
       setAnswer(data)
-      if (Object.keys(data.patch).length) setProposed(previous=>({...previous,...data.patch}))
+      if(topic==='listing') setTopic('auto')
+      if (Object.keys(data.patch).length) {
+        prepare(data.patch)
+        setProposed({})
+      }
+      if(data.navigation) {
+        navigateVoice(data.navigation)
+        setExpanded(false)
+        setCompact(!data.confirmation)
+      } else if(Object.keys(data.patch).length) setCompact(true)
+      if(data.confirmation&&!byVoice) listen(data.confirmation.summary)
       setReviewNote(data.note??'')
       setMessage('')
-      setPhoto(null)
-      const file=transcript.current?.form?.elements.namedItem('photo')
-      if(file instanceof HTMLInputElement) file.value=''
-    } catch {setFeedback(tr('Could not send the question or photo. Check your connection and image.','سوال یا تصویر نہیں بھیجی جا سکی۔ کنکشن اور تصویر چیک کریں۔'))}
-    finally {setBusy(false)}
+      return data.text
+    } catch {setFeedback(tr('Could not send the question. Check your connection.','سوال نہیں بھیجا جا سکا۔ کنکشن چیک کریں۔'))}
+    finally {requestPending.current=false;setBusy(false)}
   }
-  function listen(text:string,l:string) {
+  function listen(text:string) {
     if(!('speechSynthesis' in window)) return
+    const voice=window.speechSynthesis.getVoices().find(candidate=>candidate.lang.toLowerCase().startsWith('ur'))
+    if(!voice) return
     const reply=new SpeechSynthesisUtterance(text)
-    reply.lang=l==='ur'?'ur-PK':'en-PK'
+    reply.lang='ur-PK'
+    reply.voice=voice
     window.speechSynthesis.cancel()
     window.speechSynthesis.speak(reply)
   }
@@ -277,27 +334,44 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
   const missing=listingRequired.filter(field=>!review[field])
   return <>
     <button ref={opener} className="workspace-assistant" type="button" aria-expanded={visible}
-      onClick={()=>visible?close():setVisible(true)}>{farmer?t('AI Farmer Assistant','زرعی معاون'):t('AI assistant','اے آئی معاون')}</button>
-    {visible&&<section className="assistant panel" role="region" aria-label={farmer?tr('AI Farmer Assistant','زرعی معاون'):tr('AI assistant','اے آئی معاون')}
+      onClick={()=>visible?close():setVisible(true)}>{farmer?'زرعی معاون':'اے آئی معاون'}</button>
+    {visible&&<section className={'assistant panel'+(compact?' assistant-compact':expanded?' assistant-expanded':'')} role="region" aria-label={farmer?tr('AI Farmer Assistant','زرعی معاون'):tr('AI assistant','اے آئی معاون')}
       dir={chatLanguage==='ur'?'rtl':'ltr'} lang={chatLanguage} onKeyDown={e=>{if(e.key==='Escape')close()}}>
       <div className="assistant-header">
         <h2>{farmer?tr('AI Farmer Assistant','زرعی معاون'):tr('AI assistant','اے آئی معاون')}</h2>
-        <button type="button" className="secondary" onClick={close}>{tr('Close chat','گفتگو بند کریں')}</button>
+        <div className="actions">
+          {!compact&&<button type="button" className="secondary" onClick={()=>setExpanded(value=>!value)}>
+            {expanded?'چھوٹی ونڈو':'پوری اسکرین'}</button>}
+          {(conversation||compact)&&<button type="button" className="secondary" onClick={()=>setCompact(value=>!value)}>{compact?'گفتگو دکھائیں':'گفتگو سمیٹیں'}</button>}
+          {conversation&&realtime.state!=='connecting'&&<button type="button" className="secondary" onClick={realtime.mute}>
+            {realtime.state==='muted'?'مائیک چلائیں':'مائیک بند کریں'}</button>}
+          <button type="button" className="secondary" onClick={close}>{tr('Close chat','گفتگو ختم کریں')}</button>
+        </div>
       </div>
-      <label>{tr('Reply and voice language','جواب اور آواز کی زبان')}
-        <select value={chatLanguage} onChange={e=>{recognizer.current?.abort();setChatLanguage(e.target.value)}}>
-          <option value="en">English</option><option value="ur">اردو</option>
-        </select>
-      </label>
+      {compact&&answer&&<p role="status">{answer.text}</p>}
+      <div hidden={compact}>
+      {!turns.length&&<div className="actions" aria-label="مثالیں">
+        {(farmer?['میری گندم فروخت کرنی ہے۔','میری تمام آفرز دکھائیں۔']:
+          ['لاہور میں گندم تلاش کریں۔','میری پیشکشیں دکھائیں۔']).map(suggestion=>
+          <button className="secondary" type="button" key={suggestion} disabled={busy||conversation}
+            onClick={()=>void send(suggestion)}>{suggestion}</button>)}
+      </div>}
       <div className="assistant-turns" role="log" aria-label={tr('Conversation','گفتگو')}>
-        {turns.map(turn=><div className="assistant-turn" key={turn.id}>
+        {!compact&&turns.map(turn=><div className="assistant-turn" key={turn.id}>
           <p className="assistant-question" dir="auto">{turn.message}</p>
           <p dir="auto">{turn.reply}</p>
-          {'speechSynthesis' in window&&<button type="button" className="secondary" onClick={()=>listen(turn.reply,turn.language??(/[\u0600-\u06ff]/.test(turn.reply)?'ur':'en'))}>
+          {!farmer&&'speechSynthesis' in window&&<button type="button" className="secondary" onClick={()=>listen(turn.reply)}>
             {tr('Listen','سنیں')}</button>}
         </div>)}
         <div ref={chatEnd}/>
       </div>
+      {answer?.confirmation&&<section className="assistant-source" aria-label="اشاعت کی تصدیق">
+        <p>اشاعت کے لیے بٹن دبائیں یا کہیں: ہاں، فصل شائع کریں۔</p>
+        <div className="actions">
+          <button type="button" disabled={busy} onClick={()=>void confirmPublication(answer.confirmation!.token)}>فصل شائع کریں</button>
+          <button type="button" className="secondary" onClick={()=>setAnswer({...answer,confirmation:undefined})}>منسوخ کریں</button>
+        </div>
+      </section>}
       {answer&&<>
         <SourceCards sources={answer.sources} t={tr}/>
         {answer.estimate&&<Estimate result={answer.estimate} t={tr}/>}
@@ -324,31 +398,37 @@ export function Assistant({farmer,userId,language,t,prepare,draft,visible,setVis
         {expenseRecords&&<ul>{expenseRecords.map(record=><li key={record.id}><bdi>{translated(record.crop,tr)} · {record.season} · {tr(...categoryLabels[record.category])} · PKR {record.amount} · {record.spent_on}</bdi></li>)}
           {!expenseRecords.length&&<li>{tr('No saved expenses.','کوئی محفوظ اخراجات نہیں۔')}</li>}</ul>}
       </>}
-      <form onSubmit={ask}>
-        {farmer&&<label>{tr('Topic','موضوع')}<select value={topic} onChange={e=>setTopic(e.target.value as Topic)}>
-          {Object.entries(topicLabels).map(([key,label])=><option key={key} value={key}>{tr(...label)}</option>)}
-        </select></label>}
-        {farmer&&['weather','support','market','expenses','bids','agreements'].includes(topic)&&<details className="assistant-source">
-          <summary>{tr('Filter records or set a location','ریکارڈ فلٹر کریں یا مقام منتخب کریں')}</summary>
-          {['weather','support'].includes(topic)&&<label>{tr('District for lookup','تلاش کا ضلع')}<input name="district" maxLength={100}/></label>}
-          {['market','expenses'].includes(topic)&&<label>{tr('Crop','فصل')}<select name="crop"><option value="">{tr('All crops','تمام فصلیں')}</option>
-            {['wheat','rice','maize'].map(crop=><option key={crop} value={crop}>{tr(...cropLabels[crop])}</option>)}</select></label>}
-          {topic==='expenses'&&<label>{tr('Season','موسم')}<input name="season" maxLength={70}/></label>}
-          {['bids','agreements'].includes(topic)&&<label>{tr('Listing or agreement reference number','فصل یا معاہدے کا حوالہ نمبر')}<input name="reference" pattern="[0-9]{1,18}" inputMode="numeric"/></label>}
-        </details>}
-        <label>{tr('Question or editable voice transcript','سوال یا قابل ترمیم صوتی عبارت')}
+      <form onSubmit={(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();if(!conversation&&!dictating) void send(message)}}>
+        <label>{farmer?'اپنا سوال لکھیں':tr('Question or editable voice transcript','سوال یا قابل ترمیم صوتی عبارت')}
           <textarea ref={transcript} dir="auto" required value={message} maxLength={1500} onChange={e=>setMessage(e.target.value)}/>
         </label>
-        {farmer&&<label>{tr('Crop photo (optional, sent to Gemini)','فصل کی تصویر (اختیاری، جیمنی کو بھیجی جائے گی)')}
-          <input name="photo" type="file" accept="image/jpeg,image/png" onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>}
         <div className="actions">
-          <button disabled={busy||recording}>{busy?tr('Sending…','بھیجا جا رہا ہے…'):tr('Send','بھیجیں')}</button>
-          {Speech&&<button ref={speak} type="button" className="secondary" disabled={busy} onClick={()=>recording?recognizer.current?.stop():voice()}>
-            {recording?tr('Stop recording','ریکارڈنگ بند کریں'):tr('Tap to speak','بولنے کے لیے دبائیں')}</button>}
+          <button disabled={busy||conversation||dictating}>{busy?tr('Sending…','بھیجا جا رہا ہے…'):tr('Send','بھیجیں')}</button>
+          {Speech&&<button type="button" className="secondary" disabled={busy||conversation} onClick={dictate}>
+            {dictating?'آواز سے لکھائی روکیں':'آواز سے لکھیں'}
+          </button>}
+          <button ref={speak} type="button" className="secondary" disabled={dictating||(busy&&!conversation)} onClick={()=>{
+            if(conversation) stopVoice()
+            else void realtime.start()
+          }}>{conversation?'صوتی گفتگو بند کریں':'صوتی گفتگو شروع کریں'}</button>
         </div>
-        {recording&&<p role="status">{tr('Microphone is recording.','مائیک ریکارڈ کر رہا ہے۔')}</p>}
-        {!Speech&&<p>{tr('Voice input is unavailable in this browser. You can type instead.','اس براؤزر میں آواز دستیاب نہیں۔ آپ لکھ سکتے ہیں۔')}</p>}
+        <p>معاون کی آواز اے آئی بناتی ہے۔</p>
       </form>
+      {spoken&&<form onSubmit={async event=>{
+        event.preventDefault()
+        const reply=await send(spoken)
+        if(reply) realtime.speakCorrection(reply)
+      }}>
+        <label>سنی گئی عبارت درست کریں<textarea dir="rtl" value={spoken} maxLength={1500} onChange={e=>setSpoken(e.target.value)}/></label>
+        <button disabled={busy}>درست عبارت بھیجیں</button>
+      </form>}
+      </div>
+      {realtime.state==='connecting'&&<p role="status">صوتی رابطہ قائم ہو رہا ہے۔</p>}
+      {realtime.state==='speaking'&&<p role="status">معاون جواب دے رہا ہے۔ آپ درمیان میں بول سکتے ہیں۔</p>}
+      {realtime.state==='waiting'&&<p role="status">معاون جواب تیار کر رہا ہے۔</p>}
+      {realtime.state==='listening'&&<p role="status">معاون سن رہا ہے۔</p>}
+      {realtime.state==='muted'&&<p role="status">مائیک بند ہے۔</p>}
+      {realtime.state==='disconnected'&&<p role="status">رابطہ منقطع ہے۔</p>}
       {feedback&&<p role="status">{feedback}</p>}
     </section>}
   </>

@@ -57,7 +57,7 @@ try {
     SESSION_SECRET: randomBytes(32).toString('hex'), DATA_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
     CNIC_LOOKUP_KEY: randomBytes(32).toString('hex'), GEMINI_API_KEY: 'fixture', GEMINI_MODEL: 'fixture',
     SUPABASE_URL: 'https://integration-storage.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture',
-    FARMER_MARKET_RATES_URL:'https://integration-markets.invalid',FARMER_OPEN_METEO:'false',
+    FARMER_MARKET_RATES_URL:'https://integration-markets.invalid',FARMER_OPEN_METEO:'false',OPENAI_API_KEY:'fixture',
     KK_FAIL_PHOTO: (await sharp(png(40)).flatten({background:'#ffffff'}).jpeg({quality:82}).toBuffer()).toString('base64'),
   }
   const administrator = { name:'Integration Administrator',cnic:'9999999999990' }
@@ -88,7 +88,8 @@ try {
       headers, body: image || (values === undefined ? undefined : JSON.stringify(values)),
       signal: AbortSignal.timeout(15000),
     })
-    const data = response.status === 204 ? null : await response.json()
+    const data = response.status === 204 ? null : response.headers.get('content-type')?.startsWith('image/')
+      ? await response.arrayBuffer() : await response.json()
     assert.equal(response.status,status,`${path}: ${JSON.stringify(data)}`)
     return { data,cookie:response.headers.get('set-cookie')?.split(';')[0],headers:response.headers }
   }
@@ -140,7 +141,6 @@ try {
   const location={latitude:31.51,longitude:74.31}
   const {data:crop}=await call('/crops',201,{cookie:farmerCookie,values:{...listing,location}})
   const base='/crops/'+crop.id
-  const publish=()=>call(base+'/publish',204,{cookie:farmerCookie,values:{}})
   await call(base+'/publish',409,{cookie:farmerCookie,values:{}})
   await call(base+'/draft',403,{cookie:buyerCookie})
   await call(base+'/draft',200,{cookie:farmerCookie,values:{...listing,description:'Updated test crop'}})
@@ -156,7 +156,30 @@ try {
     if (stage===2) assert.equal((await call(base+'/photos/2',200,{cookie:farmerCookie,image:png(41)})).data.passed,true)
   }
   assert.equal((await call('/crops',200,{cookie:buyerCookie})).data.length,0)
-  await publish()
+  const { data: [farmerListing] } = await call('/crops',200,{cookie:farmerCookie})
+  assert.deepEqual(farmerListing.ai_inspection.map(photo=>photo.stage),[1,2,3])
+  assert.ok(farmerListing.ai_inspection.every(photo=>photo.observations==='Integration fixture'))
+  assert.equal(farmerListing.ai_visual_grade,'B')
+  const checkedPhoto='/crops/photos/'+farmerListing.ai_inspection[0].photoId
+  assert.ok((await call(checkedPhoto,200,{cookie:farmerCookie})).data.byteLength>0)
+  await call(checkedPhoto,404,{cookie:buyerCookie})
+  const {data:publication}=await call('/assistant',200,{cookie:farmerCookie,
+    values:{message:'فصل KK-'+crop.reference+' شائع کریں اور معائنہ بھی کروائیں'}})
+  assert.match(publication.confirmation.summary,new RegExp('KK-'+crop.reference))
+  const confirmation={token:publication.confirmation.token}
+  assert.equal((await call('/crops',200,{cookie:buyerCookie})).data.length,0)
+  await call('/assistant/confirm-publication',403,{cookie:buyerCookie,values:confirmation})
+  await call('/assistant/confirm-publication',409,{cookie:farmerCookie,values:{token:confirmation.token+'x'}})
+  const {data:confirmed}=await call('/assistant/confirm-publication',200,{cookie:farmerCookie,values:confirmation})
+  assert.equal(confirmed.reference,crop.reference)
+  assert.equal(confirmed.inspectAfterPublication,true)
+  await call('/assistant/confirm-publication',409,{cookie:farmerCookie,values:confirmation})
+  const { data: [buyerListing] } = await call('/crops',200,{cookie:buyerCookie})
+  assert.deepEqual(buyerListing.ai_inspection,farmerListing.ai_inspection)
+  assert.equal((await call('/crops?aiVerified=true',200,{cookie:buyerCookie})).data[0].id,crop.id)
+  assert.equal((await call('/crops?inspected=true',200,{cookie:buyerCookie})).data.length,0)
+  assert.equal(buyerListing.ai_visual_grade,'B')
+  assert.ok((await call(checkedPhoto,200,{cookie:buyerCookie})).data.byteLength>0)
   assert.equal((await call('/dashboard',200,{cookie:farmerCookie})).data.metrics.listings,1)
   const buyerOverview=(await call('/dashboard',200,{cookie:buyerCookie})).data
   assert.equal(buyerOverview.metrics.listings,1)
@@ -173,7 +196,11 @@ try {
   console.log('Draft, sequential photo gate, failure retry and buyer visibility passed (Gemini and Storage mocked).')
 
   const {data:inspection}=await call('/inspections',201,{cookie:farmerCookie,
-    values:{listingId:crop.id,latitude:31.51,longitude:74.31,feeAccepted:900}})
+    values:{listingId:crop.id,latitude:31.51,longitude:74.31,feeAccepted:900,address:'Test farm',
+      notes:'',quantity:'50',unit:'maund',receipt:png(80).toString('base64'),receiptType:'image/png'}})
+  assert.equal((await call('/dashboard',200,{cookie:officerCookie})).data.metrics.incoming,0)
+  await call('/inspections/'+inspection.id+'/payment-review',403,{cookie:farmerCookie,values:{decision:'approved'}})
+  await call('/inspections/'+inspection.id+'/payment-review',204,{cookie:adminCookie,values:{decision:'approved'}})
   const officerOverview=(await call('/dashboard',200,{cookie:officerCookie})).data
   assert.equal(officerOverview.metrics.incoming,1)
   assert.equal(officerOverview.recent[0].title,'wheat')
@@ -192,6 +219,11 @@ try {
   console.log('GPS assignment, officer acceptance, arrival, evidence and report visibility passed.')
 
   const {data:offer}=await call('/offers',201,{cookie:buyerCookie,values:{listingId:crop.id,quantity:'20',unitPrice:'3400'}})
+  const {data:farmerOffers}=await call('/offers',200,{cookie:farmerCookie})
+  const offerReference=farmerOffers.find(row=>row.id===offer.id).reference
+  const {data:exactOffer}=await call('/offers?offer='+offerReference,200,{cookie:buyerCookie})
+  assert.deepEqual(exactOffer.map(row=>row.id),[offer.id])
+  await call('/offers?offer='+offerReference,403,{cookie:adminCookie})
   await call('/offers/'+offer.id,204,{cookie:farmerCookie,values:{action:'counter',revision:1,quantity:'20',unitPrice:'3450'}})
   await call('/offers/'+offer.id,409,{cookie:buyerCookie,values:{action:'accept',revision:1}})
   await Promise.all([1,2].map(()=>call('/offers/'+offer.id,204,{cookie:buyerCookie,values:{action:'accept',revision:2}})))
@@ -281,6 +313,15 @@ try {
   assert.equal(completed.order_status,'completed')
   assert.equal(completed.receipt.total,'69000.00')
   const farmerAccount=(await call('/auth/session',200,{cookie:farmerCookie})).data
+  await call('/assistant/voice',403,{cookie:adminCookie,values:{}})
+  await call('/assistant/voice',200,{cookie:buyerCookie,values:{}})
+  const {data:buyerSearch}=await call('/assistant',200,{cookie:buyerCookie,
+    values:{message:'دستیاب گندم تلاش کریں',language:'en'}})
+  assert.equal(buyerSearch.text,'جیمینائی کو گندم کی دستیاب فصلیں مل گئیں۔')
+  assert.deepEqual(buyerSearch.navigation,{screen:'crops',filters:{crop:'wheat',minimumKg:'1000'}})
+  const voice=await call('/assistant/voice',200,{cookie:farmerCookie,values:{}})
+  assert.deepEqual(voice.data,{token:'ephemeral-fixture',expiresAt:9999999999,duration:600})
+  await call('/assistant/voice',429,{cookie:farmerCookie,values:{}})
   const ask=async values=>{
     await database.query("delete from kissan.login_limits where scope=$1",['assistant:'+farmerAccount.id])
     return (await call('/assistant',200,{cookie:farmerCookie,values})).data
@@ -291,12 +332,25 @@ try {
   assert.ok(!listingDraft.missing.includes('quantity'))
   const urduListing=await ask({message:'میرے پاس فیصل آباد میں 50 من 1121 باسمتی چاول ہیں۔ قیمت 4,500 روپے فی من ہے۔',language:'ur'})
   assert.deepEqual(urduListing.patch,listingDraft.patch)
+  const wheat=await ask({message:'میرے پاس فیصل آباد میں ۵۰ من گندم ہے۔ قیمت ۳۲۰۰ روپے فی من ہے۔'})
+  assert.deepEqual(wheat.patch,{crop:'wheat',quantity:'50',unit:'maund',unitPrice:'3200',locationLabel:'Faisalabad'})
+  assert.deepEqual(wheat.navigation,{screen:'crops'})
+  const revised=await ask({message:'۵۰ نہیں، ۶۰ من کر دیں',draft:wheat.patch})
+  assert.deepEqual(revised.patch,{quantity:'60'})
+  const offersScreen=await ask({message:'میری بولیاں دکھائیں۔'})
+  assert.equal(offersScreen.navigation.screen,'offers')
+  const publishReview=await ask({message:'لسٹنگ شائع کریں۔',draft:wheat.patch})
+  assert.equal(publishReview.navigation.screen,'crops')
   const correction=await ask({message:'quantity 60 kar dein',language:'ur',topic:'listing',draft:listingDraft.patch})
   assert.deepEqual(correction.patch,{quantity:'60'})
-  const actual=await ask({message:'What is the delivery and payment status for AG-'+active.reference})
+  const actual=await ask({message:'کیا خریدار کو فصل مل گئی؟ AG-'+active.reference})
   assert.equal(Number(actual.sources[0].rows[0].received),20)
   assert.equal(Number(actual.sources[0].rows[0].farmer_confirmed_paid),69000)
+  assert.match(actual.text,/مکمل فصل وصول/)
   assert.ok(!JSON.stringify(actual.sources).includes(farmer.cnic))
+  const unauthorized=await ask({message:'میرا معاہدہ AG-999999999999 کھولیں۔'})
+  assert.equal(unauthorized.sources[0].rows.length,0)
+  assert.equal(unauthorized.navigation.reference,undefined)
   const estimate=await ask({message:'calculate my break-even at 40000 PKR cost',topic:'expenses'})
   assert.deepEqual(estimate.estimate,{costPerAcre:'20000.00',breakEven:'1600.00',revenue:'112500.00',net:'72500.00',unit:'maund'})
   const rates=await ask({message:'Compare the market rates for rice',topic:'market',options:{crop:'rice'}})
@@ -309,7 +363,8 @@ try {
   await call('/assistant/expenses',201,{cookie:farmerCookie,values:expense})
   await call('/assistant/expenses',200,{cookie:farmerCookie,values:expense})
   assert.equal((await call('/assistant/expenses',200,{cookie:farmerCookie})).data.length,1)
-  assert.equal((await call('/assistant/history',200,{cookie:buyerCookie})).data.length,0)
+  const buyerHistory=(await call('/assistant/history',200,{cookie:buyerCookie})).data
+  assert.deepEqual(buyerHistory.map(turn=>turn.message),['دستیاب گندم تلاش کریں'])
   await call('/reviews/order/'+active.order_id,201,{cookie:buyerCookie,values:{
     scores:{communication:4,overall:5,quality:4,accuracy:5,delivery:5},feedback:'Test feedback',
   }})
@@ -336,6 +391,8 @@ try {
   await pickupAction(buyerCookie,{kind:'receipt',shipmentId:handover,at,quantity:'3',condition:'Damaged',matches:false},randomUUID(),409)
   await pickupAction(buyerCookie,{kind:'receipt',shipmentId:handover,at,quantity:'3',condition:'Damaged',
     matches:false,discrepancy:'One unit missing and sack damaged'})
+  const partial=await ask({message:'کیا خریدار کو فصل مل گئی؟ AG-'+pickup.reference})
+  assert.match(partial.text,/وصولی جزوی ہے/)
   await pickupAction(farmerCookie,{kind:'outcome',quantity:'3',condition:'Damaged',obligationsResolved:true},randomUUID(),409)
   const cancel={kind:'cancellation',obligations:'Return the received crop to the farmer. No cash transferred.'}
   await pickupAction(buyerCookie,cancel)

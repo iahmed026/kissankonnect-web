@@ -17,15 +17,21 @@ Open http://localhost:5173. The API listens on http://localhost:4000/api. Vite p
 
 Follow [Supabase setup](SUPABASE_SETUP.md) to enable database-backed features and provision the first administrator.
 
-## Farmer Assistant setup
+## Urdu dashboard assistant setup
 
-Apply `supabase/migrations/20261203001800_farmer_assistant.sql` to the target database before starting the updated API. Set `GEMINI_API_KEY` and `GEMINI_MODEL` on the API service for bilingual replies, extraction, and crop-photo questions. The model must support structured JSON output and JPEG input. Browser speech recognition and speech synthesis depend on the browser, operating system, and microphone permission. Typing and manual crop editing remain available.
+Apply `supabase/migrations/20261203001800_farmer_assistant.sql` to the target database before starting the updated API. Set `GEMINI_API_KEY` and `GEMINI_ASSISTANT_MODEL` on the API for Urdu text and dashboard function calling on both dashboards. If the assistant model is blank, it uses `GEMINI_MODEL`, which also configures crop verification. Set `OPENAI_API_KEY` to enable the fallback text provider (`OPENAI_ASSISTANT_MODEL`, default `gpt-4.1-mini`) and live voice (`OPENAI_REALTIME_MODEL`). Live voice sends microphone audio to OpenAI over WebRTC and requires a secure origin and microphone permission. Deploy the frontend and Express API together so the assistant can reach the new confirmation endpoint.
 
 - Set `FARMER_OPEN_METEO=true` once your Open-Meteo usage is configured. Forecasts use a named district or rounded listing coordinates and show when they were retrieved.
 - Set `FARMER_MARKET_RATES_URL` to an HTTPS JSON feed administered by your team. Supply an array of records with `crop` (`wheat`, `rice`, or `maize`), `market`, `date` (`YYYY-MM-DD`), `source`, `unit` (`kg` or `maund`), and `price` as a decimal PKR string. Each record may include an HTTPS `url` for the source.
 - Set `FARMER_SUPPORT_URL` to a verified HTTPS JSON feed. Supply an array of records with `title`, `date` (`YYYY-MM-DD`), `eligibility`, `source`, and an HTTPS `url`. Optional fields are `district` and `deadline` (`YYYY-MM-DD`).
 
-The assistant uses the authenticated farmer’s listings, bids, agreement activity, and expense summaries. Photos are sent to the configured Gemini model for the current turn and are omitted from chat history. Publishing and agreement, delivery, payment, and dispute actions remain in their existing screens. Only expense drafts have a separate explicit **Save expense** action.
+Farmers can fill or correct the crop form and confirm publication of an eligible draft. The confirmation expires after two minutes and binds the signed-in farmer to the exact listing snapshot. If the request also asks for an officer inspection, successful publication opens that crop’s inspection form. Buyers can apply marketplace filters and fill an offer form for a published listing. Offer submission uses the dashboard’s confirmation and existing stock checks. Both roles can open their authorized sections and see their own offer, agreement and notification records.
+
+OpenAI API billing must be enabled separately. The server issues a 60-second ephemeral key for each voice connection. Set `FARMER_VOICE_SESSIONS_PER_DAY` (default 20, UTC) and `FARMER_VOICE_SESSION_SECONDS` (default 600) to configure the server issuance quota and the app’s automatic call timeout.
+
+Run `npm run typecheck`, `npm run test:integration`, and `npm run test:e2e -- tests/e2e/farmer-assistant.spec.ts`. The integration and browser tests use mocked AI responses. Before production, test actual Urdu recognition, interruptions, and spoken confirmations with Pakistani Urdu speakers on desktop and mobile. Where the browser has no Urdu speech voice, use the live voice session to hear replies.
+
+The assistant currently covers navigation, record lookup, buyer filtering and offer drafts, farmer listing drafts and publication. The existing screens handle photo capture, physical inspection requests, negotiations, agreements, delivery, payments, reviews, and complaints. A universal form controller and resumable transaction workflows are still pending.
 
 ## Repository
 

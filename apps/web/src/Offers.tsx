@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Messages } from './Messages'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FormEvent } from 'react'
+import type { VoiceNavigation } from '../../../packages/shared/farmer-assistant'
+import { decimal, scaled } from '../../../packages/shared/agreement-fulfillment'
 
 type Translate = (english: string, urdu: string) => string
 type Offer = {
@@ -39,16 +41,36 @@ function Fields({ t }: { t: Translate }) {
   </>
 }
 
-export function MakeOffer({ listingId, unit, t }: { listingId: string; unit: string; t: Translate }) {
+export function MakeOffer({ listingId, reference, unit, t, prepared }: {
+  listingId:string; reference:string; unit:string; t:Translate; prepared?:VoiceNavigation['offer']
+}) {
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState(false)
   const cache = useQueryClient()
+  const details=useRef<HTMLDetailsElement>(null)
+  const offerForm=useRef<HTMLFormElement>(null)
+  useEffect(()=>{
+    if(!prepared||!details.current||!offerForm.current) return
+    for(const field of ['quantity','unitPrice'] as const) {
+      const input=offerForm.current.elements.namedItem(field)
+      if(input instanceof HTMLInputElement&&prepared[field]!==undefined) input.value=prepared[field]
+    }
+    details.current.open=true
+    details.current.scrollIntoView({block:'nearest'})
+  },[prepared])
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
+    const values=quantities(form)
+    if(pending||typeof values.quantity!=='string'||typeof values.unitPrice!=='string') return
+    const total=decimal((scaled(values.quantity,3)*scaled(values.unitPrice,2)+500n)/1000n,2)
+    const urduUnit=unit==='maund'?'من':'کلوگرام'
+    const summary=`فصل KK-${reference} کی مقدار ${values.quantity} ${urduUnit}، قیمت ${values.unitPrice} روپے فی ${urduUnit}، کل ${total} روپے۔ پیشکش بھیجیں؟`
+    if(!window.confirm(prepared?summary:t(
+      `Send offer for KK-${reference}: ${values.quantity} ${unit} at PKR ${values.unitPrice} per ${unit}, total PKR ${total}?`,summary))) return
     setPending(true)
     try {
-      await update('', { listingId, ...quantities(form) })
+      await update('', { listingId, ...values })
       form.reset()
       setMessage(t('Offer sent.', 'پیشکش بھیج دی گئی۔'))
       await cache.invalidateQueries({ queryKey: ['offers'] })
@@ -56,9 +78,9 @@ export function MakeOffer({ listingId, unit, t }: { listingId: string; unit: str
       setMessage(failure((error as Error).message, t))
     } finally { setPending(false) }
   }
-  return <details>
+  return <details ref={details}>
     <summary>{t('Make an offer', 'پیشکش کریں')}</summary>
-    <form onSubmit={send}>
+    <form ref={offerForm} onSubmit={send}>
       <p>{unit === 'maund' ? t('Quantity in maunds', 'مقدار من میں') : t('Quantity in kilograms', 'مقدار کلوگرام میں')}</p>
       <Fields t={t} />
       <button disabled={pending}>{t('Send offer', 'پیشکش بھیجیں')}</button>
@@ -67,21 +89,29 @@ export function MakeOffer({ listingId, unit, t }: { listingId: string; unit: str
   </details>
 }
 
-export function Offers({ userId, t, locale }: { userId: string; t: Translate; locale: string }) {
+export function Offers({userId,t,locale,listingReference,offerReference}:{
+  userId:string;t:Translate;locale:string;listingReference?:string;offerReference?:string
+}) {
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState('')
   const [before, setBefore] = useState('')
+  useEffect(()=>setBefore(''),[listingReference,offerReference])
   const cache = useQueryClient()
   const query = useQuery({
-    queryKey: ['offers', userId, before], refetchInterval: 8000,
+    queryKey: ['offers', userId, before, listingReference, offerReference], refetchInterval: 8000,
     queryFn: async () => {
-      const response = await fetch('/api/offers' + (before ? '?before=' + before : ''))
+      const params=new URLSearchParams()
+      if(before) params.set('before',before)
+      if(listingReference) params.set('listing',listingReference)
+      if(offerReference) params.set('offer',offerReference)
+      const response = await fetch('/api/offers?' + params)
       if (!response.ok) throw new Error()
       return await response.json() as Offer[]
     },
   })
   async function act(offer: Offer, action: string, extra?: object) {
     if (action === 'accept' && !window.confirm(t('Accept this offer and reserve stock?', 'پیشکش منظور کر کے مقدار محفوظ کریں؟'))) return
+    if (action === 'reject' && !window.confirm(t('Reject this offer?', 'یہ پیشکش مسترد کریں؟'))) return
     if (action === 'cancel' && !window.confirm(t('Cancel this offer or reservation?', 'پیشکش یا محفوظ مقدار منسوخ کریں؟'))) return
     setPending(offer.id)
     setMessage('')
